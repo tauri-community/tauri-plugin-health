@@ -8,6 +8,7 @@ fn main() {
         "request_permissions",
         "check_permissions",
         "open_settings",
+        "list_sources",
     ];
 
     #[cfg(feature = "aggregated")]
@@ -29,6 +30,7 @@ fn main() {
         "allow-request-permissions",
         "allow-check-permissions",
         "allow-open-settings",
+        "allow-list-sources",
     ];
 
     #[cfg(feature = "aggregated")]

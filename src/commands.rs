@@ -1,7 +1,6 @@
 use tauri::{command, AppHandle, Runtime};
 
 use crate::models::*;
-#[allow(unused_imports)]
 use crate::Error;
 use crate::HealthExt;
 use crate::Result;
@@ -20,7 +19,9 @@ pub(crate) async fn request_permissions<R: Runtime>(
 }
 
 #[command]
-pub(crate) async fn check_permissions<R: Runtime>(app: AppHandle<R>) -> Result<PermissionsResponse> {
+pub(crate) async fn check_permissions<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<PermissionsResponse> {
     app.health().check_permissions()
 }
 
@@ -28,16 +29,9 @@ pub(crate) async fn check_permissions<R: Runtime>(app: AppHandle<R>) -> Result<P
 #[command]
 pub(crate) async fn query_aggregated<R: Runtime>(
     app: AppHandle<R>,
-    options: QueryAggregatedOptions,
+    options: AggregatedQuery,
 ) -> Result<QueryAggregatedResponse> {
-    // Shared validation: keep non-aggregatable metrics from crossing the
-    // native bridge on any platform.
-    if !options.metric.is_aggregatable() {
-        return Err(Error::InvalidArgs(format!(
-            "{:?} is not an aggregatable metric — use querySleep / queryWorkouts / queryActivitySummary",
-            options.metric
-        )));
-    }
+    options.validate()?;
     app.health().query_aggregated(options)
 }
 
@@ -45,7 +39,7 @@ pub(crate) async fn query_aggregated<R: Runtime>(
 #[command]
 pub(crate) async fn query_sleep<R: Runtime>(
     app: AppHandle<R>,
-    options: QueryRangeOptions,
+    options: RecordsQuery,
 ) -> Result<QuerySleepResponse> {
     app.health().query_sleep(options)
 }
@@ -54,7 +48,7 @@ pub(crate) async fn query_sleep<R: Runtime>(
 #[command]
 pub(crate) async fn query_workouts<R: Runtime>(
     app: AppHandle<R>,
-    options: QueryRangeOptions,
+    options: RecordsQuery,
 ) -> Result<QueryWorkoutsResponse> {
     app.health().query_workouts(options)
 }
@@ -63,7 +57,7 @@ pub(crate) async fn query_workouts<R: Runtime>(
 #[command]
 pub(crate) async fn query_heart_rate_samples<R: Runtime>(
     app: AppHandle<R>,
-    options: QueryHeartRateSamplesOptions,
+    options: HeartRateSamplesQuery,
 ) -> Result<QueryHeartRateSamplesResponse> {
     app.health().query_heart_rate_samples(options)
 }
@@ -75,6 +69,19 @@ pub(crate) async fn query_activity_summary<R: Runtime>(
     options: QueryRangeOptions,
 ) -> Result<QueryActivitySummaryResponse> {
     app.health().query_activity_summary(options)
+}
+
+#[command]
+pub(crate) async fn list_sources<R: Runtime>(
+    app: AppHandle<R>,
+    options: ListSourcesOptions,
+) -> Result<ListSourcesResponse> {
+    if options.metric == Metric::ActivitySummary {
+        return Err(Error::InvalidArgs(
+            "the activity summary has no sources".into(),
+        ));
+    }
+    app.health().list_sources(options)
 }
 
 #[command]

@@ -51,34 +51,37 @@ impl<R: Runtime> Health<R> {
     #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
-        options: QueryAggregatedOptions,
+        options: impl Into<AggregatedQuery>,
     ) -> crate::Result<QueryAggregatedResponse> {
         self.0
-            .run_mobile_plugin("queryAggregated", options)
+            .run_mobile_plugin("queryAggregated", options.into())
             .map_err(Into::into)
     }
     #[cfg(feature = "sleep")]
-    pub fn query_sleep(&self, options: QueryRangeOptions) -> crate::Result<QuerySleepResponse> {
+    pub fn query_sleep(
+        &self,
+        options: impl Into<RecordsQuery>,
+    ) -> crate::Result<QuerySleepResponse> {
         self.0
-            .run_mobile_plugin("querySleep", options)
+            .run_mobile_plugin("querySleep", options.into())
             .map_err(Into::into)
     }
     #[cfg(feature = "workouts")]
     pub fn query_workouts(
         &self,
-        options: QueryRangeOptions,
+        options: impl Into<RecordsQuery>,
     ) -> crate::Result<QueryWorkoutsResponse> {
         self.0
-            .run_mobile_plugin("queryWorkouts", options)
+            .run_mobile_plugin("queryWorkouts", options.into())
             .map_err(Into::into)
     }
     #[cfg(feature = "heart-rate")]
     pub fn query_heart_rate_samples(
         &self,
-        options: QueryHeartRateSamplesOptions,
+        options: impl Into<HeartRateSamplesQuery>,
     ) -> crate::Result<QueryHeartRateSamplesResponse> {
         self.0
-            .run_mobile_plugin("queryHeartRateSamples", options)
+            .run_mobile_plugin("queryHeartRateSamples", options.into())
             .map_err(Into::into)
     }
     /// iOS only: Health Connect has nothing like the activity rings.
@@ -99,6 +102,12 @@ impl<R: Runtime> Health<R> {
                 "activity rings only exist in HealthKit (iOS)",
             ))
         }
+    }
+
+    pub fn list_sources(&self, options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
+        self.0
+            .run_mobile_plugin("listSources", options)
+            .map_err(Into::into)
     }
 
     pub fn open_settings(&self) -> crate::Result<()> {

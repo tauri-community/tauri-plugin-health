@@ -126,7 +126,8 @@ manually in the Health app (Browse → metric → Add Data).
 ```ts
 import {
   isAvailable, requestPermissions, queryAggregated,
-  querySleep, queryWorkouts, queryHeartRateSamples, openSettings,
+  querySleep, queryWorkouts, queryHeartRateSamples, queryActivitySummary,
+  listSources, openSettings,
 } from '@sosweetham/tauri-plugin-health-api';
 
 const { available, platform, reason } = await isAvailable();
@@ -158,6 +159,45 @@ for (const session of sessions) {
 
 All timestamps are **epoch milliseconds**. The unit of each metric is in the
 [metrics table](#metrics) and in every bucket.
+
+### Bucket sizes
+
+`bucket` takes `'hour'`, `'day'`, `'week'`, `'month'` or a number of minutes:
+
+```ts
+await queryAggregated({ metric: 'heartRate', start, end, bucket: { minutes: 15 } });
+```
+
+Weeks begin on the first weekday of the device's region, months on the 1st.
+When `start` falls inside a week or month, the first bucket reports the whole
+calendar week or month as its bounds but only counts data from `start` on.
+Minute buckets count from `start`, and one query can return at most 5000 of
+them.
+
+### Picking a source
+
+A watch, a phone and a third-party app can all report the same walk. Both
+platforms remove duplicates when they add things up. When you would rather
+pick one writer yourself, list them and pass their ids:
+
+```ts
+const { sources } = await listSources({ metric: 'steps' });
+// [{ id: 'com.example.band', name: 'Example Band' }, ...]
+
+await queryAggregated({
+  metric: 'steps', start, end, bucket: 'day',
+  sources: [sources[0].id],
+});
+```
+
+`sources` works on `queryAggregated`, `querySleep`, `queryWorkouts` and
+`queryHeartRateSamples`. To compare writers, pass `separateBySource: true` to
+`queryAggregated`: you get one bucket per source, with `source` and `sourceId`
+filled in.
+
+On Android `listSources` looks through the records of the last 30 days unless
+you pass `start`, and `name` is only there when your app is allowed to see the
+other app ([package visibility](https://developer.android.com/training/package-visibility)).
 
 ### Activity rings (iOS only)
 

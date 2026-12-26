@@ -55,6 +55,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::request_permissions,
             commands::check_permissions,
             commands::open_settings,
+            commands::list_sources,
             #[cfg(feature = "aggregated")]
             commands::query_aggregated,
             #[cfg(feature = "sleep")]

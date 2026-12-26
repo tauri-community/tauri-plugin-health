@@ -72,6 +72,92 @@ export interface AggregatedBucket {
 	max?: number;
 	/** `heartRateVariability` only: which HRV measure `value` is. */
 	measure?: HrvMeasure;
+	/**
+	 * `separateBySource` only: app or device name (iOS) or package
+	 * (Android).
+	 */
+	source?: string;
+	/** `separateBySource` only: see `HealthSource::id`. */
+	sourceId?: string;
+}
+
+/**
+ * A readable health metric.
+ * 
+ * `heartRateVariability` is method-specific per platform — SDNN on iOS,
+ * RMSSD on Android (both in ms). The two are NOT comparable; only compare
+ * HRV against the same user's own baseline on the same device.
+ */
+export enum Metric {
+	Steps = "steps",
+	Distance = "distance",
+	ActiveCalories = "activeCalories",
+	TotalCalories = "totalCalories",
+	HeartRate = "heartRate",
+	RestingHeartRate = "restingHeartRate",
+	HeartRateVariability = "heartRateVariability",
+	Workouts = "workouts",
+	Sleep = "sleep",
+	/** Floors climbed. */
+	FlightsClimbed = "flightsClimbed",
+	/**
+	 * Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	 * the length of the exercise sessions, so expect different numbers.
+	 */
+	ExerciseTime = "exerciseTime",
+	/**
+	 * Minutes of mindfulness sessions. On Android this needs a Health
+	 * Connect version that knows mindfulness sessions.
+	 */
+	Mindfulness = "mindfulness",
+	/** Blood oxygen, in percent (0 to 100). */
+	OxygenSaturation = "oxygenSaturation",
+	RespiratoryRate = "respiratoryRate",
+	/** iOS only: the activity rings, read with `queryActivitySummary`. */
+	ActivitySummary = "activitySummary",
+}
+
+/** Bucket size for aggregated queries (device-local calendar alignment). */
+export enum Bucket {
+	Day = "day",
+	Hour = "hour",
+	/** Calendar weeks, starting on the first weekday of the device's region. */
+	Week = "week",
+	/** Calendar months. */
+	Month = "month",
+}
+
+/**
+ * Everything `query_aggregated` understands. A plain
+ * [`QueryAggregatedOptions`] converts into it.
+ */
+export interface AggregatedQuery {
+	/**
+	 * Must be an aggregatable metric (not `workouts` / `sleep` /
+	 * `activitySummary`).
+	 */
+	metric: Metric;
+	/** Epoch milliseconds, inclusive start. */
+	start: number;
+	/** Epoch milliseconds, exclusive end. */
+	end: number;
+	bucket: Bucket;
+	/**
+	 * Fixed buckets of this many minutes, counted from `start`. Replaces
+	 * `bucket` when set.
+	 */
+	bucketMinutes?: number;
+	/**
+	 * Only count records from these sources (`HealthSource::id`). Leave
+	 * out, or empty, for all of them.
+	 */
+	sources?: string[];
+	/**
+	 * One bucket per source instead of one merged bucket. Buckets then
+	 * carry `source` and `sourceId`, and a source without data in a bucket
+	 * is left out.
+	 */
+	separateBySource?: boolean;
 }
 
 export enum HealthPlatform {
@@ -122,6 +208,17 @@ export interface HealthDevice {
 	kind?: DeviceKind;
 }
 
+/** An app or device that wrote health records. */
+export interface HealthSource {
+	/** Bundle id (iOS) or package (Android). This is what `sources` takes. */
+	id: string;
+	/**
+	 * Display name. On Android only when your app is allowed to see the
+	 * other app (package visibility).
+	 */
+	name?: string;
+}
+
 /** How a record came to be. */
 export enum RecordingMethod {
 	/** Typed in by the user. */
@@ -156,39 +253,36 @@ export interface HeartRateSample {
 }
 
 /**
- * A readable health metric.
- * 
- * `heartRateVariability` is method-specific per platform — SDNN on iOS,
- * RMSSD on Android (both in ms). The two are NOT comparable; only compare
- * HRV against the same user's own baseline on the same device.
+ * Everything `query_heart_rate_samples` understands. A plain
+ * [`QueryHeartRateSamplesOptions`] converts into it.
  */
-export enum Metric {
-	Steps = "steps",
-	Distance = "distance",
-	ActiveCalories = "activeCalories",
-	TotalCalories = "totalCalories",
-	HeartRate = "heartRate",
-	RestingHeartRate = "restingHeartRate",
-	HeartRateVariability = "heartRateVariability",
-	Workouts = "workouts",
-	Sleep = "sleep",
-	/** Floors climbed. */
-	FlightsClimbed = "flightsClimbed",
+export interface HeartRateSamplesQuery {
+	/** Epoch milliseconds, inclusive start. */
+	start: number;
+	/** Epoch milliseconds, exclusive end. */
+	end: number;
+	/** Max samples returned (most recent kept). Default 1000. */
+	limit?: number;
 	/**
-	 * Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	 * the length of the exercise sessions, so expect different numbers.
+	 * Only return samples from these sources (`HealthSource::id`). Leave
+	 * out, or empty, for all of them.
 	 */
-	ExerciseTime = "exerciseTime",
+	sources?: string[];
+}
+
+export interface ListSourcesOptions {
+	metric: Metric;
 	/**
-	 * Minutes of mindfulness sessions. On Android this needs a Health
-	 * Connect version that knows mindfulness sessions.
+	 * Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+	 * `end` on Android.
 	 */
-	Mindfulness = "mindfulness",
-	/** Blood oxygen, in percent (0 to 100). */
-	OxygenSaturation = "oxygenSaturation",
-	RespiratoryRate = "respiratoryRate",
-	/** iOS only: the activity rings, read with `queryActivitySummary`. */
-	ActivitySummary = "activitySummary",
+	start?: number;
+	/** Epoch milliseconds. Default: now. */
+	end?: number;
+}
+
+export interface ListSourcesResponse {
+	sources: HealthSource[];
 }
 
 /** Whether `granted` reflects real per-metric grants. */
@@ -210,12 +304,6 @@ export interface PermissionsResponse {
 
 export interface QueryActivitySummaryResponse {
 	summaries: ActivitySummary[];
-}
-
-/** Bucket size for aggregated queries (device-local calendar alignment). */
-export enum Bucket {
-	Day = "day",
-	Hour = "hour",
 }
 
 export interface QueryAggregatedOptions {
@@ -357,6 +445,22 @@ export interface Workout {
 
 export interface QueryWorkoutsResponse {
 	workouts: Workout[];
+}
+
+/**
+ * Everything `query_sleep` and `query_workouts` understand. A plain
+ * [`QueryRangeOptions`] converts into it.
+ */
+export interface RecordsQuery {
+	/** Epoch milliseconds, inclusive start. */
+	start: number;
+	/** Epoch milliseconds, exclusive end. */
+	end: number;
+	/**
+	 * Only return records from these sources (`HealthSource::id`). Leave
+	 * out, or empty, for all of them.
+	 */
+	sources?: string[];
 }
 
 export interface RequestPermissionsOptions {

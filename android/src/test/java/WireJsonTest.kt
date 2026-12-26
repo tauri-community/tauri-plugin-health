@@ -117,6 +117,24 @@ class WireJsonTest {
     }
 
     @Test
+    fun `query options parse present and absent`() {
+        val query = WireJson.parse<AggregatedQuery>(
+            """{"metric":"steps","start":1,"end":2,"bucket":"hour","bucketMinutes":15,
+               "sources":["com.example.band"],"separateBySource":true}""",
+        )
+        assertEquals(15L, query.bucketMinutes)
+        assertEquals(listOf("com.example.band"), query.sources)
+        assertEquals(true, query.separateBySource)
+        val plain = WireJson.parse<AggregatedQuery>(
+            """{"metric":"steps","start":1,"end":2,"bucket":"week"}""",
+        )
+        assertEquals(Bucket.Week, plain.bucket)
+        assertNull(plain.bucketMinutes)
+        assertNull(plain.sources)
+        assertNull(plain.separateBySource)
+    }
+
+    @Test
     fun `limit parses present and absent`() {
         val with = WireJson.parse<QueryHeartRateSamplesOptions>(
             """{"start":1,"end":2,"limit":50}""",

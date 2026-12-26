@@ -8,17 +8,43 @@
 
 import Foundation
 
+/// Where a grid of buckets starts and how long each one is.
+struct BucketGrid {
+    let anchor: Date
+    let interval: DateComponents
+}
+
 enum HealthBuckets {
-    /// Bucket bounds covering start..<end, on the same grid the statistics
-    /// queries use: whole days or hours counted from the start day.
+    /// `day`, `week`, `month` and `hour` sit on the device's calendar, so
+    /// the first bucket can begin before `start`. `minutes` counts from
+    /// `start`.
+    static func grid(
+        start: Date, bucket: Bucket, minutes: Int64?, calendar: Calendar = .current
+    ) -> BucketGrid {
+        if let minutes {
+            return BucketGrid(anchor: start, interval: DateComponents(minute: Int(minutes)))
+        }
+        func beginning(_ component: Calendar.Component) -> Date {
+            calendar.dateInterval(of: component, for: start)?.start ?? start
+        }
+        switch bucket {
+        case .hour: return BucketGrid(anchor: beginning(.hour), interval: DateComponents(hour: 1))
+        case .day: return BucketGrid(anchor: beginning(.day), interval: DateComponents(day: 1))
+        case .week:
+            return BucketGrid(anchor: beginning(.weekOfYear), interval: DateComponents(day: 7))
+        case .month:
+            return BucketGrid(anchor: beginning(.month), interval: DateComponents(month: 1))
+        }
+    }
+
+    /// The buckets of a grid up to `end`.
     static func bounds(
-        start: Date, end: Date, hourly: Bool, calendar: Calendar = .current
+        _ grid: BucketGrid, end: Date, calendar: Calendar = .current
     ) -> [Range<Date>] {
-        let component: Calendar.Component = hourly ? .hour : .day
-        var cursor = calendar.dateInterval(of: component, for: start)?.start ?? start
+        var cursor = grid.anchor
         var bounds: [Range<Date>] = []
         while cursor < end {
-            guard let next = calendar.date(byAdding: component, value: 1, to: cursor), next > cursor
+            guard let next = calendar.date(byAdding: grid.interval, to: cursor), next > cursor
             else { break }
             bounds.append(cursor..<next)
             cursor = next

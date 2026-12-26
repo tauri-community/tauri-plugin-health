@@ -10,6 +10,7 @@ permissions = [
   "allow-request-permissions",
   "allow-check-permissions",
   "allow-open-settings",
+  "allow-list-sources",
   "allow-query-aggregated",
   "allow-query-sleep",
   "allow-query-workouts",

@@ -1,51 +1,66 @@
-// Bucketing for the metrics Health Connect cannot aggregate itself (HRV,
-// oxygen saturation, respiratory rate). No Android or Health Connect types
-// in here, so it runs in plain JVM tests.
+// Bucket arithmetic that Health Connect does not do: calendar weeks and
+// months, and averages for the metrics it cannot aggregate (HRV, oxygen
+// saturation, respiratory rate). No Android or Health Connect types in
+// here, so it runs in plain JVM tests.
 
 package app.tauri.health
 
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
-/** One reading: epoch ms, value, package of the app that wrote it. */
-data class Reading(val time: Long, val value: Double, val origin: String)
+/** One reading: epoch ms and value. */
+data class Reading(val time: Long, val value: Double)
 
 /** Half-open [start, end) in epoch ms. */
 data class Span(val start: Long, val end: Long)
 
 object HealthBuckets {
     /**
-     * Bucket bounds covering [start, end): `day` slices on the calendar of
-     * [zone], `hour` slices in fixed steps from [start].
+     * Bucket bounds covering [start, end). `day`, `week` and `month` slice on
+     * the calendar of [zone], so the first bucket can begin before [start].
+     * `hour` and [minutes] slice in fixed steps from [start].
      */
-    fun bounds(start: Long, end: Long, bucket: Bucket, zone: ZoneId): List<Span> {
-        val spans = mutableListOf<Span>()
-        when (bucket) {
-            Bucket.Day -> {
-                var cursor = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
-                while (cursor.atStartOfDay(zone).toInstant().toEpochMilli() < end) {
-                    val next = cursor.plusDays(1)
-                    spans.add(
-                        Span(
-                            cursor.atStartOfDay(zone).toInstant().toEpochMilli(),
-                            next.atStartOfDay(zone).toInstant().toEpochMilli(),
-                        ),
-                    )
-                    cursor = next
+    fun bounds(
+        start: Long,
+        end: Long,
+        bucket: Bucket,
+        zone: ZoneId,
+        minutes: Long? = null,
+        weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    ): List<Span> {
+        if (minutes != null) return steps(start, end, Duration.ofMinutes(minutes))
+        val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+        return when (bucket) {
+            Bucket.Hour -> steps(start, end, Duration.ofHours(1))
+            Bucket.Day -> dates(day, end, zone) { it.plusDays(1) }
+            Bucket.Week ->
+                dates(day.with(TemporalAdjusters.previousOrSame(weekStart)), end, zone) {
+                    it.plusWeeks(1)
                 }
-            }
-            Bucket.Hour -> {
-                val step = Duration.ofHours(1).toMillis()
-                var cursor = start
-                while (cursor < end) {
-                    spans.add(Span(cursor, cursor + step))
-                    cursor += step
-                }
-            }
+            Bucket.Month -> dates(day.withDayOfMonth(1), end, zone) { it.plusMonths(1) }
         }
-        return spans
     }
+
+    private fun steps(start: Long, end: Long, step: Duration): List<Span> =
+        (start until end step step.toMillis()).map { Span(it, it + step.toMillis()) }
+
+    private fun dates(
+        first: LocalDate,
+        end: Long,
+        zone: ZoneId,
+        next: (LocalDate) -> LocalDate,
+    ): List<Span> =
+        generateSequence(first, next)
+            .map { Span(startOf(it, zone), startOf(next(it), zone)) }
+            .takeWhile { it.start < end }
+            .toList()
+
+    private fun startOf(day: LocalDate, zone: ZoneId): Long =
+        day.atStartOfDay(zone).toInstant().toEpochMilli()
 
     /** Mean / min / max per bucket. Buckets without a reading are left out. */
     fun average(

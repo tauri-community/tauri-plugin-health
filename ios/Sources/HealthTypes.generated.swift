@@ -81,8 +81,13 @@ public struct AggregatedBucket: Codable {
 	public let max: Double?
 	/// `heartRateVariability` only: which HRV measure `value` is.
 	public let measure: HrvMeasure?
+	/// `separateBySource` only: app or device name (iOS) or package
+	/// (Android).
+	public let source: String?
+	/// `separateBySource` only: see `HealthSource::id`.
+	public let sourceId: String?
 
-	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?, measure: HrvMeasure?) {
+	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?, measure: HrvMeasure?, source: String?, sourceId: String?) {
 		self.start = start
 		self.end = end
 		self.value = value
@@ -90,6 +95,81 @@ public struct AggregatedBucket: Codable {
 		self.min = min
 		self.max = max
 		self.measure = measure
+		self.source = source
+		self.sourceId = sourceId
+	}
+}
+
+/// A readable health metric.
+/// 
+/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
+/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
+/// HRV against the same user's own baseline on the same device.
+public enum Metric: String, Codable, CaseIterable {
+	case steps
+	case distance
+	case activeCalories
+	case totalCalories
+	case heartRate
+	case restingHeartRate
+	case heartRateVariability
+	case workouts
+	case sleep
+	/// Floors climbed.
+	case flightsClimbed
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions, so expect different numbers.
+	case exerciseTime
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	case mindfulness
+	/// Blood oxygen, in percent (0 to 100).
+	case oxygenSaturation
+	case respiratoryRate
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	case activitySummary
+}
+
+/// Bucket size for aggregated queries (device-local calendar alignment).
+public enum Bucket: String, Codable {
+	case day
+	case hour
+	/// Calendar weeks, starting on the first weekday of the device's region.
+	case week
+	/// Calendar months.
+	case month
+}
+
+/// Everything `query_aggregated` understands. A plain
+/// [`QueryAggregatedOptions`] converts into it.
+public struct AggregatedQuery: Codable {
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
+	public let metric: Metric
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	public let bucket: Bucket
+	/// Fixed buckets of this many minutes, counted from `start`. Replaces
+	/// `bucket` when set.
+	public let bucketMinutes: Int64?
+	/// Only count records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+	/// One bucket per source instead of one merged bucket. Buckets then
+	/// carry `source` and `sourceId`, and a source without data in a bucket
+	/// is left out.
+	public let separateBySource: Bool?
+
+	public init(metric: Metric, start: Int64, end: Int64, bucket: Bucket, bucketMinutes: Int64?, sources: [String]?, separateBySource: Bool?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+		self.bucket = bucket
+		self.bucketMinutes = bucketMinutes
+		self.sources = sources
+		self.separateBySource = separateBySource
 	}
 }
 
@@ -154,6 +234,20 @@ public struct HealthDevice: Codable {
 	}
 }
 
+/// An app or device that wrote health records.
+public struct HealthSource: Codable {
+	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
+	public let id: String
+	/// Display name. On Android only when your app is allowed to see the
+	/// other app (package visibility).
+	public let name: String?
+
+	public init(id: String, name: String?) {
+		self.id = id
+		self.name = name
+	}
+}
+
 /// How a record came to be.
 public enum RecordingMethod: String, Codable {
 	/// Typed in by the user.
@@ -193,34 +287,48 @@ public struct HeartRateSample: Codable {
 	}
 }
 
-/// A readable health metric.
-/// 
-/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
-/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
-/// HRV against the same user's own baseline on the same device.
-public enum Metric: String, Codable, CaseIterable {
-	case steps
-	case distance
-	case activeCalories
-	case totalCalories
-	case heartRate
-	case restingHeartRate
-	case heartRateVariability
-	case workouts
-	case sleep
-	/// Floors climbed.
-	case flightsClimbed
-	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	/// the length of the exercise sessions, so expect different numbers.
-	case exerciseTime
-	/// Minutes of mindfulness sessions. On Android this needs a Health
-	/// Connect version that knows mindfulness sessions.
-	case mindfulness
-	/// Blood oxygen, in percent (0 to 100).
-	case oxygenSaturation
-	case respiratoryRate
-	/// iOS only: the activity rings, read with `queryActivitySummary`.
-	case activitySummary
+/// Everything `query_heart_rate_samples` understands. A plain
+/// [`QueryHeartRateSamplesOptions`] converts into it.
+public struct HeartRateSamplesQuery: Codable {
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Max samples returned (most recent kept). Default 1000.
+	public let limit: Int64?
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(start: Int64, end: Int64, limit: Int64?, sources: [String]?) {
+		self.start = start
+		self.end = end
+		self.limit = limit
+		self.sources = sources
+	}
+}
+
+public struct ListSourcesOptions: Codable {
+	public let metric: Metric
+	/// Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+	/// `end` on Android.
+	public let start: Int64?
+	/// Epoch milliseconds. Default: now.
+	public let end: Int64?
+
+	public init(metric: Metric, start: Int64?, end: Int64?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+	}
+}
+
+public struct ListSourcesResponse: Codable {
+	public let sources: [HealthSource]
+
+	public init(sources: [HealthSource]) {
+		self.sources = sources
+	}
 }
 
 /// Whether `granted` reflects real per-metric grants.
@@ -249,12 +357,6 @@ public struct QueryActivitySummaryResponse: Codable {
 	public init(summaries: [ActivitySummary]) {
 		self.summaries = summaries
 	}
-}
-
-/// Bucket size for aggregated queries (device-local calendar alignment).
-public enum Bucket: String, Codable {
-	case day
-	case hour
 }
 
 public struct QueryAggregatedOptions: Codable {
@@ -452,6 +554,24 @@ public struct QueryWorkoutsResponse: Codable {
 
 	public init(workouts: [Workout]) {
 		self.workouts = workouts
+	}
+}
+
+/// Everything `query_sleep` and `query_workouts` understand. A plain
+/// [`QueryRangeOptions`] converts into it.
+public struct RecordsQuery: Codable {
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Only return records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(start: Int64, end: Int64, sources: [String]?) {
+		self.start = start
+		self.end = end
+		self.sources = sources
 	}
 }
 

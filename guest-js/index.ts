@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   Availability,
   Bucket,
+  ListSourcesResponse,
   Metric,
   PermissionsResponse,
   QueryActivitySummaryResponse,
@@ -57,8 +58,13 @@ export async function checkPermissions(): Promise<PermissionsResponse> {
 /**
  * Bucketed aggregates for every metric except workouts, sleep and the
  * activity summary. `start` inclusive, `end` exclusive, epoch ms. Buckets
- * align to the device-local calendar (`day`)
- * or fixed hours (`hour`).
+ * align to the device-local calendar (`day`, `week`, `month`), to fixed
+ * hours (`hour`), or are any number of minutes long, counted from `start`
+ * (`{ minutes: 15 }`, at most 5000 buckets).
+ *
+ * `sources` keeps only the records of the given apps or devices, see
+ * {@link listSources}. `separateBySource` returns one bucket per source
+ * instead of letting the platform merge them.
  *
  * Note: Health Connect has no native aggregate for HRV, oxygen saturation
  * and respiratory rate, so on Android the plugin reads the raw records and
@@ -68,9 +74,33 @@ export async function queryAggregated(options: {
   metric: Like<AggregatableMetric>;
   start: number;
   end: number;
-  bucket: Like<Bucket>;
+  bucket: Like<Bucket> | { minutes: number };
+  sources?: string[];
+  separateBySource?: boolean;
 }): Promise<QueryAggregatedResponse> {
-  return await invoke('plugin:health|query_aggregated', { options });
+  const { bucket, ...rest } = options;
+  return await invoke('plugin:health|query_aggregated', {
+    options:
+      typeof bucket === 'object'
+        ? { ...rest, bucket: 'hour', bucketMinutes: bucket.minutes }
+        : { ...rest, bucket },
+  });
+}
+
+/**
+ * Apps and devices that wrote records of a metric. Pass their `id`s as
+ * `sources` to the query functions.
+ *
+ * Health Connect has no call for this, so on Android the plugin looks
+ * through the records in the range: the last 30 days unless you pass
+ * `start`.
+ */
+export async function listSources(options: {
+  metric: Like<Exclude<Metric, Metric.ActivitySummary>>;
+  start?: number;
+  end?: number;
+}): Promise<ListSourcesResponse> {
+  return await invoke('plugin:health|list_sources', { options });
 }
 
 /**
@@ -83,6 +113,7 @@ export async function queryAggregated(options: {
 export async function querySleep(options: {
   start: number;
   end: number;
+  sources?: string[];
 }): Promise<QuerySleepResponse> {
   return await invoke('plugin:health|query_sleep', { options });
 }
@@ -91,6 +122,7 @@ export async function querySleep(options: {
 export async function queryWorkouts(options: {
   start: number;
   end: number;
+  sources?: string[];
 }): Promise<QueryWorkoutsResponse> {
   return await invoke('plugin:health|query_workouts', { options });
 }
@@ -103,6 +135,7 @@ export async function queryHeartRateSamples(options: {
   start: number;
   end: number;
   limit?: number;
+  sources?: string[];
 }): Promise<QueryHeartRateSamplesResponse> {
   return await invoke('plugin:health|query_heart_rate_samples', { options });
 }

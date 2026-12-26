@@ -12,6 +12,7 @@ package app.tauri.health
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
@@ -32,6 +33,7 @@ import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
@@ -52,12 +54,19 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlin.reflect.KClass
 
 /** Resolves with a typeshare wire type serialized through WireJson. */
 private fun Invoke.resolveWire(value: Any) {
     resolve(JSObject(WireJson.stringify(value)))
 }
+
+private fun originFilter(sources: List<String>?): Set<DataOrigin> =
+    sources.orEmpty().map { DataOrigin(it) }.toSet()
+
+private fun RecordsQuery.originFilter(): Set<DataOrigin> = originFilter(sources)
 
 @TauriPlugin
 class HealthPlugin(private val activity: Activity) : Plugin(activity) {
@@ -98,6 +107,9 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
         else -> true
     }
+
+    private fun unsupported(metric: Metric) =
+        "${metric.string} is not supported by the Health Connect version on this device"
 
     @Command
     override fun requestPermissions(invoke: Invoke) {
@@ -164,7 +176,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun queryAggregated(invoke: Invoke) {
-        val args = WireJson.parse<QueryAggregatedOptions>(invoke.getRawArgs())
+        val args = WireJson.parse<AggregatedQuery>(invoke.getRawArgs())
         val healthClient = client ?: run {
             invoke.reject("Health Connect is not available on this device")
             return
@@ -172,76 +184,201 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         scope.launch {
             try {
                 if (!isSupported(args.metric)) {
-                    invoke.reject(
-                        "${args.metric.string} is not supported by the Health Connect " +
-                            "version on this device",
-                    )
+                    invoke.reject(unsupported(args.metric))
                     return@launch
                 }
-                val unit = HealthMapping.unit(args.metric)
-                val buckets = mutableListOf<AggregatedBucket>()
-                val zone = ZoneId.systemDefault()
-
-                // Health Connect has no aggregate for these — read the raw
-                // records and bucket them here with the same semantics.
-                readings(healthClient, args)?.let { readings ->
-                    val average = HealthBuckets.average(
-                        readings,
-                        HealthBuckets.bounds(args.start, args.end, args.bucket, zone),
-                        unit,
-                        measure = HrvMeasure.Rmssd
-                            .takeIf { args.metric == Metric.HeartRateVariability },
-                    )
-                    invoke.resolveWire(QueryAggregatedResponse(average))
-                    return@launch
-                }
-
-                if (args.bucket == Bucket.Day) {
-                    val timeRange = TimeRangeFilter.between(
-                        LocalDateTime.ofInstant(Instant.ofEpochMilli(args.start), zone),
-                        LocalDateTime.ofInstant(Instant.ofEpochMilli(args.end), zone),
-                    )
-                    val rows = healthClient.aggregateGroupByPeriod(
-                        AggregateGroupByPeriodRequest(
-                            metrics = aggregateMetricsFor(args.metric),
-                            timeRangeFilter = timeRange,
-                            timeRangeSlicer = Period.ofDays(1),
-                        ),
-                    )
-                    for (row in rows) {
-                        bucketFor(
-                            args.metric, unit, row.result,
-                            start = row.startTime.atZone(zone).toInstant().toEpochMilli(),
-                            end = row.endTime.atZone(zone).toInstant().toEpochMilli(),
-                        )?.let { buckets.add(it) }
-                    }
-                } else {
-                    val timeRange = TimeRangeFilter.between(
-                        Instant.ofEpochMilli(args.start),
-                        Instant.ofEpochMilli(args.end),
-                    )
-                    val rows = healthClient.aggregateGroupByDuration(
-                        AggregateGroupByDurationRequest(
-                            metrics = aggregateMetricsFor(args.metric),
-                            timeRangeFilter = timeRange,
-                            timeRangeSlicer = Duration.ofHours(1),
-                        ),
-                    )
-                    for (row in rows) {
-                        bucketFor(
-                            args.metric, unit, row.result,
-                            start = row.startTime.toEpochMilli(),
-                            end = row.endTime.toEpochMilli(),
-                        )?.let { buckets.add(it) }
-                    }
-                }
-                invoke.resolveWire(QueryAggregatedResponse(buckets))
+                invoke.resolveWire(QueryAggregatedResponse(aggregate(healthClient, args)))
             } catch (e: SecurityException) {
                 invoke.reject("permission not granted: ${e.message}")
             } catch (e: Exception) {
                 invoke.reject(e.message ?: "queryAggregated failed")
             }
         }
+    }
+
+    private suspend fun aggregate(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+    ): List<AggregatedBucket> {
+        val sources = query.sources.orEmpty().distinct()
+        if (query.separateBySource != true) {
+            return aggregateFrom(healthClient, query, sources)
+        }
+        // Health Connect cannot group by source, so ask once per source.
+        val type = HealthMapping.recordType(query.metric) ?: return emptyList()
+        return sources.ifEmpty { origins(healthClient, type, rangeOf(query.start, query.end)) }
+            .flatMap { source ->
+                aggregateFrom(healthClient, query, listOf(source))
+                    // Averages have a min and skip empty buckets already.
+                    .filter { it.min != null || it.value > 0 }
+                    .map { it.copy(source = source, sourceId = source) }
+            }
+            .sortedBy { it.start }
+    }
+
+    /** Merged buckets of the given sources, all of them when empty. */
+    private suspend fun aggregateFrom(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+        sources: List<String>,
+    ): List<AggregatedBucket> {
+        val zone = ZoneId.systemDefault()
+        val origins = originFilter(sources)
+        val bounds = {
+            HealthBuckets.bounds(
+                query.start, query.end, query.bucket, zone, query.bucketMinutes,
+                WeekFields.of(Locale.getDefault()).firstDayOfWeek,
+            )
+        }
+
+        // Health Connect has no aggregate for these — read the raw records
+        // and bucket them here with the same semantics.
+        readings(healthClient, query, origins)?.let { readings ->
+            return HealthBuckets.average(
+                readings,
+                bounds(),
+                HealthMapping.unit(query.metric),
+                measure = HrvMeasure.Rmssd.takeIf { query.metric == Metric.HeartRateVariability },
+            )
+        }
+
+        query.bucketMinutes?.let {
+            return groupByDuration(healthClient, query, origins, Duration.ofMinutes(it))
+        }
+        return when (query.bucket) {
+            Bucket.Hour -> groupByDuration(healthClient, query, origins, Duration.ofHours(1))
+            Bucket.Day -> groupByPeriod(healthClient, query, origins, query.start, Period.ofDays(1))
+            Bucket.Week, Bucket.Month -> {
+                val period =
+                    if (query.bucket == Bucket.Week) Period.ofWeeks(1) else Period.ofMonths(1)
+                groupByCalendar(healthClient, query, origins, period, bounds())
+            }
+        }
+    }
+
+    private suspend fun groupByDuration(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+        origins: Set<DataOrigin>,
+        step: Duration,
+    ): List<AggregatedBucket> =
+        healthClient.aggregateGroupByDuration(
+            AggregateGroupByDurationRequest(
+                metrics = aggregateMetricsFor(query.metric),
+                timeRangeFilter = rangeOf(query.start, query.end),
+                timeRangeSlicer = step,
+                dataOriginFilter = origins,
+            ),
+        ).mapNotNull { row ->
+            bucketFor(
+                query.metric, row.result,
+                start = row.startTime.toEpochMilli(),
+                end = row.endTime.toEpochMilli(),
+            )
+        }
+
+    private suspend fun groupByPeriod(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+        origins: Set<DataOrigin>,
+        from: Long,
+        period: Period,
+    ): List<AggregatedBucket> {
+        val zone = ZoneId.systemDefault()
+        return healthClient.aggregateGroupByPeriod(
+            AggregateGroupByPeriodRequest(
+                metrics = aggregateMetricsFor(query.metric),
+                timeRangeFilter = TimeRangeFilter.between(
+                    LocalDateTime.ofInstant(Instant.ofEpochMilli(from), zone),
+                    LocalDateTime.ofInstant(Instant.ofEpochMilli(query.end), zone),
+                ),
+                timeRangeSlicer = period,
+                dataOriginFilter = origins,
+            ),
+        ).mapNotNull { row ->
+            bucketFor(
+                query.metric, row.result,
+                start = row.startTime.atZone(zone).toInstant().toEpochMilli(),
+                end = row.endTime.atZone(zone).toInstant().toEpochMilli(),
+            )
+        }
+    }
+
+    /**
+     * Calendar weeks and months. Health Connect counts periods from the
+     * start of the range, so the piece before the first full bucket is a
+     * request of its own.
+     */
+    private suspend fun groupByCalendar(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+        origins: Set<DataOrigin>,
+        period: Period,
+        bounds: List<Span>,
+    ): List<AggregatedBucket> {
+        val first = bounds.firstOrNull() ?: return emptyList()
+        val buckets = mutableListOf<AggregatedBucket>()
+        var from = query.start
+        if (from > first.start) {
+            val result = healthClient.aggregate(
+                AggregateRequest(
+                    metrics = aggregateMetricsFor(query.metric),
+                    timeRangeFilter = rangeOf(from, minOf(first.end, query.end)),
+                    dataOriginFilter = origins,
+                ),
+            )
+            bucketFor(query.metric, result, first.start, first.end)?.let { buckets.add(it) }
+            from = first.end
+        }
+        if (from < query.end) {
+            // The last row can be cut off at the end of the range. Report
+            // the whole calendar bucket, like HealthKit does.
+            val ends = bounds.associate { it.start to it.end }
+            groupByPeriod(healthClient, query, origins, from, period)
+                .mapTo(buckets) { it.copy(end = ends[it.start] ?: it.end) }
+        }
+        return buckets
+    }
+
+    private fun rangeOf(start: Long, end: Long) =
+        TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end))
+
+    /** All records of a type in a range, page by page. */
+    private suspend fun <T : Record> forEachRecord(
+        healthClient: HealthConnectClient,
+        type: KClass<T>,
+        range: TimeRangeFilter,
+        origins: Set<DataOrigin> = emptySet(),
+        pageSize: Int = 1000,
+        action: suspend (T) -> Unit,
+    ) {
+        var pageToken: String? = null
+        do {
+            val response = healthClient.readRecords(
+                ReadRecordsRequest(
+                    recordType = type,
+                    timeRangeFilter = range,
+                    dataOriginFilter = origins,
+                    pageSize = pageSize,
+                    pageToken = pageToken,
+                ),
+            )
+            response.records.forEach { action(it) }
+            pageToken = response.pageToken
+        } while (pageToken != null)
+    }
+
+    /** Packages that wrote records of a type in a range. */
+    private suspend fun origins(
+        healthClient: HealthConnectClient,
+        type: KClass<out Record>,
+        range: TimeRangeFilter,
+    ): List<String> {
+        val packages = sortedSetOf<String>()
+        forEachRecord(healthClient, type, range, pageSize = 5000) {
+            packages.add(it.metadata.dataOrigin.packageName)
+        }
+        return packages.toList()
     }
 
     @OptIn(ExperimentalMindfulnessSessionApi::class)
@@ -276,48 +413,29 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
      */
     private suspend fun readings(
         healthClient: HealthConnectClient,
-        args: QueryAggregatedOptions,
-    ): List<Reading>? = when (args.metric) {
-        Metric.HeartRateVariability ->
-            readings(healthClient, HeartRateVariabilityRmssdRecord::class, args) {
-                it.time to it.heartRateVariabilityMillis
-            }
-        Metric.OxygenSaturation ->
-            readings(healthClient, OxygenSaturationRecord::class, args) {
-                it.time to it.percentage.value
-            }
-        Metric.RespiratoryRate ->
-            readings(healthClient, RespiratoryRateRecord::class, args) { it.time to it.rate }
-        else -> null
-    }
-
-    private suspend fun <T : Record> readings(
-        healthClient: HealthConnectClient,
-        type: KClass<T>,
-        args: QueryAggregatedOptions,
-        read: (T) -> Pair<Instant, Double>,
-    ): List<Reading> {
+        query: AggregatedQuery,
+        origins: Set<DataOrigin>,
+    ): List<Reading>? {
+        val range = rangeOf(query.start, query.end)
         val readings = mutableListOf<Reading>()
-        var pageToken: String? = null
-        do {
-            val response = healthClient.readRecords(
-                ReadRecordsRequest(
-                    recordType = type,
-                    timeRangeFilter = TimeRangeFilter.between(
-                        Instant.ofEpochMilli(args.start),
-                        Instant.ofEpochMilli(args.end),
-                    ),
-                    pageToken = pageToken,
-                ),
-            )
-            for (record in response.records) {
-                val (time, value) = read(record)
-                readings.add(
-                    Reading(time.toEpochMilli(), value, record.metadata.dataOrigin.packageName),
-                )
-            }
-            pageToken = response.pageToken
-        } while (pageToken != null)
+        fun add(time: Instant, value: Double) {
+            readings.add(Reading(time.toEpochMilli(), value))
+        }
+        when (query.metric) {
+            Metric.HeartRateVariability ->
+                forEachRecord(healthClient, HeartRateVariabilityRmssdRecord::class, range, origins) {
+                    add(it.time, it.heartRateVariabilityMillis)
+                }
+            Metric.OxygenSaturation ->
+                forEachRecord(healthClient, OxygenSaturationRecord::class, range, origins) {
+                    add(it.time, it.percentage.value)
+                }
+            Metric.RespiratoryRate ->
+                forEachRecord(healthClient, RespiratoryRateRecord::class, range, origins) {
+                    add(it.time, it.rate)
+                }
+            else -> return null
+        }
         return readings
     }
 
@@ -327,10 +445,10 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun bucketFor(
         metric: Metric,
-        unit: HealthUnit,
         result: AggregationResult,
         start: Long,
         end: Long,
+        unit: HealthUnit = HealthMapping.unit(metric),
     ): AggregatedBucket? = when (metric) {
         Metric.Steps -> AggregatedBucket(
             start, end,
@@ -393,7 +511,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun querySleep(invoke: Invoke) {
-        val args = WireJson.parse<QueryRangeOptions>(invoke.getRawArgs())
+        val args = WireJson.parse<RecordsQuery>(invoke.getRawArgs())
         val healthClient = client ?: run {
             invoke.reject("Health Connect is not available on this device")
             return
@@ -401,40 +519,29 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         scope.launch {
             try {
                 val sessions = mutableListOf<SleepSession>()
-                var pageToken: String? = null
-                do {
-                    val response = healthClient.readRecords(
-                        ReadRecordsRequest(
-                            recordType = SleepSessionRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(
-                                Instant.ofEpochMilli(args.start),
-                                Instant.ofEpochMilli(args.end),
-                            ),
-                            pageToken = pageToken,
+                forEachRecord(
+                    healthClient, SleepSessionRecord::class,
+                    rangeOf(args.start, args.end), args.originFilter(),
+                ) { record ->
+                    sessions.add(
+                        SleepSession(
+                            start = record.startTime.toEpochMilli(),
+                            end = record.endTime.toEpochMilli(),
+                            source = record.metadata.dataOrigin.packageName,
+                            id = record.metadata.id,
+                            sourceId = record.metadata.dataOrigin.packageName,
+                            device = HealthMapping.device(record.metadata.device),
+                            recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
+                            stages = record.stages.map { stage ->
+                                SleepStageSample(
+                                    stage = HealthMapping.sleepStage(stage.stage),
+                                    start = stage.startTime.toEpochMilli(),
+                                    end = stage.endTime.toEpochMilli(),
+                                )
+                            },
                         ),
                     )
-                    for (record in response.records) {
-                        sessions.add(
-                            SleepSession(
-                                start = record.startTime.toEpochMilli(),
-                                end = record.endTime.toEpochMilli(),
-                                source = record.metadata.dataOrigin.packageName,
-                                id = record.metadata.id,
-                                sourceId = record.metadata.dataOrigin.packageName,
-                                device = HealthMapping.device(record.metadata.device),
-                                recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
-                                stages = record.stages.map { stage ->
-                                    SleepStageSample(
-                                        stage = HealthMapping.sleepStage(stage.stage),
-                                        start = stage.startTime.toEpochMilli(),
-                                        end = stage.endTime.toEpochMilli(),
-                                    )
-                                },
-                            ),
-                        )
-                    }
-                    pageToken = response.pageToken
-                } while (pageToken != null)
+                }
                 invoke.resolveWire(QuerySleepResponse(sessions))
             } catch (e: SecurityException) {
                 invoke.reject("permission not granted: ${e.message}")
@@ -446,7 +553,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun queryWorkouts(invoke: Invoke) {
-        val args = WireJson.parse<QueryRangeOptions>(invoke.getRawArgs())
+        val args = WireJson.parse<RecordsQuery>(invoke.getRawArgs())
         val healthClient = client ?: run {
             invoke.reject("Health Connect is not available on this device")
             return
@@ -462,10 +569,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     val response = healthClient.readRecords(
                         ReadRecordsRequest(
                             recordType = ExerciseSessionRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(
-                                Instant.ofEpochMilli(args.start),
-                                Instant.ofEpochMilli(args.end),
-                            ),
+                            timeRangeFilter = rangeOf(args.start, args.end),
+                            dataOriginFilter = args.originFilter(),
                             pageToken = pageToken,
                         ),
                     )
@@ -495,6 +600,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                                         record.startTime,
                                         record.endTime,
                                     ),
+                                    dataOriginFilter = args.originFilter(),
                                 ),
                             )
                             workout = workout.copy(
@@ -520,7 +626,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun queryHeartRateSamples(invoke: Invoke) {
-        val args = WireJson.parse<QueryHeartRateSamplesOptions>(invoke.getRawArgs())
+        val args = WireJson.parse<HeartRateSamplesQuery>(invoke.getRawArgs())
         val healthClient = client ?: run {
             invoke.reject("Health Connect is not available on this device")
             return
@@ -528,38 +634,27 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         scope.launch {
             try {
                 val all = mutableListOf<HeartRateSample>()
-                var pageToken: String? = null
-                do {
-                    val response = healthClient.readRecords(
-                        ReadRecordsRequest(
-                            recordType = HeartRateRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(
-                                Instant.ofEpochMilli(args.start),
-                                Instant.ofEpochMilli(args.end),
+                forEachRecord(
+                    healthClient, HeartRateRecord::class,
+                    rangeOf(args.start, args.end), originFilter(args.sources),
+                ) { record ->
+                    val source = record.metadata.dataOrigin.packageName
+                    val device = HealthMapping.device(record.metadata.device)
+                    val method = HealthMapping.recordingMethod(record.metadata.recordingMethod)
+                    for (sample in record.samples) {
+                        all.add(
+                            HeartRateSample(
+                                timestamp = sample.time.toEpochMilli(),
+                                bpm = sample.beatsPerMinute.toDouble(),
+                                source = source,
+                                id = record.metadata.id,
+                                sourceId = source,
+                                device = device,
+                                recordingMethod = method,
                             ),
-                            pageToken = pageToken,
-                        ),
-                    )
-                    for (record in response.records) {
-                        val source = record.metadata.dataOrigin.packageName
-                        val device = HealthMapping.device(record.metadata.device)
-                        val method = HealthMapping.recordingMethod(record.metadata.recordingMethod)
-                        for (sample in record.samples) {
-                            all.add(
-                                HeartRateSample(
-                                    timestamp = sample.time.toEpochMilli(),
-                                    bpm = sample.beatsPerMinute.toDouble(),
-                                    source = source,
-                                    id = record.metadata.id,
-                                    sourceId = source,
-                                    device = device,
-                                    recordingMethod = method,
-                                ),
-                            )
-                        }
+                        )
                     }
-                    pageToken = response.pageToken
-                } while (pageToken != null)
+                }
 
                 all.sortBy { it.timestamp }
                 val limit = args.limit?.toInt() ?: 1000
@@ -570,6 +665,41 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: "queryHeartRateSamples failed")
             }
         }
+    }
+
+    @Command
+    fun listSources(invoke: Invoke) {
+        val args = WireJson.parse<ListSourcesOptions>(invoke.getRawArgs())
+        val healthClient = client ?: run {
+            invoke.reject("Health Connect is not available on this device")
+            return
+        }
+        scope.launch {
+            try {
+                val type = HealthMapping.recordType(args.metric)?.takeIf { isSupported(args.metric) }
+                if (type == null) {
+                    invoke.reject(unsupported(args.metric))
+                    return@launch
+                }
+                val end = args.end ?: System.currentTimeMillis()
+                val start = args.start ?: (end - Duration.ofDays(30).toMillis())
+                val sources = origins(healthClient, type, rangeOf(start, end))
+                    .map { HealthSource(id = it, name = appName(it)) }
+                invoke.resolveWire(ListSourcesResponse(sources))
+            } catch (e: SecurityException) {
+                invoke.reject("permission not granted: ${e.message}")
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "listSources failed")
+            }
+        }
+    }
+
+    /** Null when package visibility hides the app, or it was uninstalled. */
+    private fun appName(packageName: String): String? = try {
+        val manager = activity.packageManager
+        manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     @Command

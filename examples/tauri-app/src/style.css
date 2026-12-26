@@ -191,3 +191,11 @@ button.active {
   margin: 3px 0;
   font-size: 0.92rem;
 }
+
+.source-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}

@@ -9,6 +9,7 @@
   import ActivityRings from './lib/ActivityRings.svelte';
   import MetricCard from './lib/MetricCard.svelte';
   import SleepTimeline from './lib/SleepTimeline.svelte';
+  import StepsBySource from './lib/StepsBySource.svelte';
   import WorkoutsList from './lib/WorkoutsList.svelte';
 
   const ALL_METRICS = [
@@ -33,7 +34,7 @@
   let permissions = $state(null);
   let permissionError = $state('');
 
-  /** 'today' | '7d' | '30d' */
+  /** 'today' | '7d' | '30d' | '12w' */
   let preset = $state('7d');
 
   const range = $derived.by(() => {
@@ -43,6 +44,9 @@
     const end = Date.now();
     if (preset === 'today') {
       return { start: todayStart.getTime(), end, bucket: 'hour' };
+    }
+    if (preset === '12w') {
+      return { start: todayStart.getTime() - 83 * dayMs, end, bucket: 'week' };
     }
     const days = preset === '7d' ? 7 : 30;
     return { start: todayStart.getTime() - (days - 1) * dayMs, end, bucket: 'day' };
@@ -110,7 +114,7 @@
     </div>
 
     <div class="card presets">
-      {#each ['today', '7d', '30d'] as p (p)}
+      {#each ['today', '7d', '30d', '12w'] as p (p)}
         <button class:active={preset === p} onclick={() => (preset = p)}>
           {p === 'today' ? 'Today' : p}
         </button>
@@ -118,6 +122,7 @@
     </div>
 
     <MetricCard title="Steps" metric="steps" {range} />
+    <StepsBySource {range} />
     <MetricCard title="Distance" metric="distance" {range} />
     <MetricCard title="Active calories" metric="activeCalories" {range} />
     <MetricCard title="Total calories" metric="totalCalories" {range} />

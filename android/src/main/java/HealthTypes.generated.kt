@@ -84,7 +84,97 @@ data class AggregatedBucket (
 	val min: Double? = null,
 	val max: Double? = null,
 	/// `heartRateVariability` only: which HRV measure `value` is.
-	val measure: HrvMeasure? = null
+	val measure: HrvMeasure? = null,
+	/// `separateBySource` only: app or device name (iOS) or package
+	/// (Android).
+	val source: String? = null,
+	/// `separateBySource` only: see `HealthSource::id`.
+	val sourceId: String? = null
+)
+
+/// A readable health metric.
+/// 
+/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
+/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
+/// HRV against the same user's own baseline on the same device.
+@Serializable
+enum class Metric(val string: String) {
+	@SerialName("steps")
+	Steps("steps"),
+	@SerialName("distance")
+	Distance("distance"),
+	@SerialName("activeCalories")
+	ActiveCalories("activeCalories"),
+	@SerialName("totalCalories")
+	TotalCalories("totalCalories"),
+	@SerialName("heartRate")
+	HeartRate("heartRate"),
+	@SerialName("restingHeartRate")
+	RestingHeartRate("restingHeartRate"),
+	@SerialName("heartRateVariability")
+	HeartRateVariability("heartRateVariability"),
+	@SerialName("workouts")
+	Workouts("workouts"),
+	@SerialName("sleep")
+	Sleep("sleep"),
+	/// Floors climbed.
+	@SerialName("flightsClimbed")
+	FlightsClimbed("flightsClimbed"),
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions, so expect different numbers.
+	@SerialName("exerciseTime")
+	ExerciseTime("exerciseTime"),
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	@SerialName("mindfulness")
+	Mindfulness("mindfulness"),
+	/// Blood oxygen, in percent (0 to 100).
+	@SerialName("oxygenSaturation")
+	OxygenSaturation("oxygenSaturation"),
+	@SerialName("respiratoryRate")
+	RespiratoryRate("respiratoryRate"),
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	@SerialName("activitySummary")
+	ActivitySummary("activitySummary"),
+}
+
+/// Bucket size for aggregated queries (device-local calendar alignment).
+@Serializable
+enum class Bucket(val string: String) {
+	@SerialName("day")
+	Day("day"),
+	@SerialName("hour")
+	Hour("hour"),
+	/// Calendar weeks, starting on the first weekday of the device's region.
+	@SerialName("week")
+	Week("week"),
+	/// Calendar months.
+	@SerialName("month")
+	Month("month"),
+}
+
+/// Everything `query_aggregated` understands. A plain
+/// [`QueryAggregatedOptions`] converts into it.
+@Serializable
+data class AggregatedQuery (
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
+	val metric: Metric,
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	val bucket: Bucket,
+	/// Fixed buckets of this many minutes, counted from `start`. Replaces
+	/// `bucket` when set.
+	val bucketMinutes: Long? = null,
+	/// Only count records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null,
+	/// One bucket per source instead of one merged bucket. Buckets then
+	/// carry `source` and `sourceId`, and a source without data in a bucket
+	/// is left out.
+	val separateBySource: Boolean? = null
 )
 
 @Serializable
@@ -156,6 +246,16 @@ data class HealthDevice (
 	val kind: DeviceKind? = null
 )
 
+/// An app or device that wrote health records.
+@Serializable
+data class HealthSource (
+	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
+	val id: String,
+	/// Display name. On Android only when your app is allowed to see the
+	/// other app (package visibility).
+	val name: String? = null
+)
+
 /// How a record came to be.
 @Serializable
 enum class RecordingMethod(val string: String) {
@@ -191,51 +291,35 @@ data class HeartRateSample (
 	val recordingMethod: RecordingMethod? = null
 )
 
-/// A readable health metric.
-/// 
-/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
-/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
-/// HRV against the same user's own baseline on the same device.
+/// Everything `query_heart_rate_samples` understands. A plain
+/// [`QueryHeartRateSamplesOptions`] converts into it.
 @Serializable
-enum class Metric(val string: String) {
-	@SerialName("steps")
-	Steps("steps"),
-	@SerialName("distance")
-	Distance("distance"),
-	@SerialName("activeCalories")
-	ActiveCalories("activeCalories"),
-	@SerialName("totalCalories")
-	TotalCalories("totalCalories"),
-	@SerialName("heartRate")
-	HeartRate("heartRate"),
-	@SerialName("restingHeartRate")
-	RestingHeartRate("restingHeartRate"),
-	@SerialName("heartRateVariability")
-	HeartRateVariability("heartRateVariability"),
-	@SerialName("workouts")
-	Workouts("workouts"),
-	@SerialName("sleep")
-	Sleep("sleep"),
-	/// Floors climbed.
-	@SerialName("flightsClimbed")
-	FlightsClimbed("flightsClimbed"),
-	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	/// the length of the exercise sessions, so expect different numbers.
-	@SerialName("exerciseTime")
-	ExerciseTime("exerciseTime"),
-	/// Minutes of mindfulness sessions. On Android this needs a Health
-	/// Connect version that knows mindfulness sessions.
-	@SerialName("mindfulness")
-	Mindfulness("mindfulness"),
-	/// Blood oxygen, in percent (0 to 100).
-	@SerialName("oxygenSaturation")
-	OxygenSaturation("oxygenSaturation"),
-	@SerialName("respiratoryRate")
-	RespiratoryRate("respiratoryRate"),
-	/// iOS only: the activity rings, read with `queryActivitySummary`.
-	@SerialName("activitySummary")
-	ActivitySummary("activitySummary"),
-}
+data class HeartRateSamplesQuery (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Max samples returned (most recent kept). Default 1000.
+	val limit: Long? = null,
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
+)
+
+@Serializable
+data class ListSourcesOptions (
+	val metric: Metric,
+	/// Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+	/// `end` on Android.
+	val start: Long? = null,
+	/// Epoch milliseconds. Default: now.
+	val end: Long? = null
+)
+
+@Serializable
+data class ListSourcesResponse (
+	val sources: List<HealthSource>
+)
 
 /// Whether `granted` reflects real per-metric grants.
 @Serializable
@@ -260,15 +344,6 @@ data class PermissionsResponse (
 data class QueryActivitySummaryResponse (
 	val summaries: List<ActivitySummary>
 )
-
-/// Bucket size for aggregated queries (device-local calendar alignment).
-@Serializable
-enum class Bucket(val string: String) {
-	@SerialName("day")
-	Day("day"),
-	@SerialName("hour")
-	Hour("hour"),
-}
 
 @Serializable
 data class QueryAggregatedOptions (
@@ -439,6 +514,19 @@ data class Workout (
 @Serializable
 data class QueryWorkoutsResponse (
 	val workouts: List<Workout>
+)
+
+/// Everything `query_sleep` and `query_workouts` understand. A plain
+/// [`QueryRangeOptions`] converts into it.
+@Serializable
+data class RecordsQuery (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Only return records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
 )
 
 @Serializable

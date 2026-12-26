@@ -64,6 +64,10 @@ impl Metric {
 pub enum Bucket {
     Day,
     Hour,
+    /// Calendar weeks, starting on the first weekday of the device's region.
+    Week,
+    /// Calendar months.
+    Month,
 }
 
 /// Unit of an aggregated value.
@@ -175,6 +179,83 @@ pub struct QueryAggregatedOptions {
     pub bucket: Bucket,
 }
 
+/// Everything `query_aggregated` understands. A plain
+/// [`QueryAggregatedOptions`] converts into it.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregatedQuery {
+    /// Must be an aggregatable metric (not `workouts` / `sleep` /
+    /// `activitySummary`).
+    pub metric: Metric,
+    /// Epoch milliseconds, inclusive start.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch milliseconds, exclusive end.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    pub bucket: Bucket,
+    /// Fixed buckets of this many minutes, counted from `start`. Replaces
+    /// `bucket` when set.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_minutes: Option<u32>,
+    /// Only count records from these sources (`HealthSource::id`). Leave
+    /// out, or empty, for all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
+    /// One bucket per source instead of one merged bucket. Buckets then
+    /// carry `source` and `sourceId`, and a source without data in a bucket
+    /// is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separate_by_source: Option<bool>,
+}
+
+impl From<QueryAggregatedOptions> for AggregatedQuery {
+    fn from(options: QueryAggregatedOptions) -> Self {
+        Self {
+            metric: options.metric,
+            start: options.start,
+            end: options.end,
+            bucket: options.bucket,
+            bucket_minutes: None,
+            sources: None,
+            separate_by_source: None,
+        }
+    }
+}
+
+#[cfg(feature = "aggregated")]
+impl AggregatedQuery {
+    /// Health Connect refuses more groups than this in one request.
+    const MAX_MINUTE_BUCKETS: i64 = 5000;
+
+    /// Checks shared by both platforms, run before the native bridge.
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        if !self.metric.is_aggregatable() {
+            return Err(crate::Error::InvalidArgs(format!(
+                "{:?} is not an aggregatable metric — use querySleep / queryWorkouts / queryActivitySummary",
+                self.metric
+            )));
+        }
+        if let Some(minutes) = self.bucket_minutes {
+            if minutes == 0 {
+                return Err(crate::Error::InvalidArgs(
+                    "a bucket needs at least 1 minute".into(),
+                ));
+            }
+            let buckets = self.end.saturating_sub(self.start) / (i64::from(minutes) * 60_000);
+            if buckets > Self::MAX_MINUTE_BUCKETS {
+                return Err(crate::Error::InvalidArgs(format!(
+                    "{buckets} buckets of {minutes} min are too many (max {}) — use a shorter range or larger buckets",
+                    Self::MAX_MINUTE_BUCKETS
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,6 +282,13 @@ pub struct AggregatedBucket {
     /// `heartRateVariability` only: which HRV measure `value` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure: Option<HrvMeasure>,
+    /// `separateBySource` only: app or device name (iOS) or package
+    /// (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// `separateBySource` only: see `HealthSource::id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
 }
 
 #[typeshare]
@@ -220,6 +308,70 @@ pub struct QueryRangeOptions {
     /// Epoch milliseconds, exclusive end.
     #[typeshare(serialized_as = "I54")]
     pub end: i64,
+}
+
+/// Everything `query_sleep` and `query_workouts` understand. A plain
+/// [`QueryRangeOptions`] converts into it.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordsQuery {
+    /// Epoch milliseconds, inclusive start.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch milliseconds, exclusive end.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Only return records from these sources (`HealthSource::id`). Leave
+    /// out, or empty, for all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
+}
+
+impl From<QueryRangeOptions> for RecordsQuery {
+    fn from(options: QueryRangeOptions) -> Self {
+        Self {
+            start: options.start,
+            end: options.end,
+            sources: None,
+        }
+    }
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListSourcesOptions {
+    pub metric: Metric,
+    /// Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+    /// `end` on Android.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<i64>,
+    /// Epoch milliseconds. Default: now.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<i64>,
+}
+
+/// An app or device that wrote health records.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthSource {
+    /// Bundle id (iOS) or package (Android). This is what `sources` takes.
+    pub id: String,
+    /// Display name. On Android only when your app is allowed to see the
+    /// other app (package visibility).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListSourcesResponse {
+    pub sources: Vec<HealthSource>,
 }
 
 /// How a record came to be.
@@ -426,6 +578,39 @@ pub struct QueryHeartRateSamplesOptions {
     pub limit: Option<u32>,
 }
 
+/// Everything `query_heart_rate_samples` understands. A plain
+/// [`QueryHeartRateSamplesOptions`] converts into it.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartRateSamplesQuery {
+    /// Epoch milliseconds, inclusive start.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch milliseconds, exclusive end.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Max samples returned (most recent kept). Default 1000.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Only return samples from these sources (`HealthSource::id`). Leave
+    /// out, or empty, for all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
+}
+
+impl From<QueryHeartRateSamplesOptions> for HeartRateSamplesQuery {
+    fn from(options: QueryHeartRateSamplesOptions) -> Self {
+        Self {
+            start: options.start,
+            end: options.end,
+            limit: options.limit,
+            sources: None,
+        }
+    }
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -496,7 +681,7 @@ pub struct QueryActivitySummaryResponse {
     pub summaries: Vec<ActivitySummary>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "aggregated"))]
 mod tests {
     use super::*;
 
@@ -514,5 +699,49 @@ mod tests {
         for metric in [Metric::Workouts, Metric::Sleep, Metric::ActivitySummary] {
             assert!(!metric.is_aggregatable(), "{metric:?}");
         }
+    }
+
+    fn steps(end: i64) -> AggregatedQuery {
+        QueryAggregatedOptions {
+            metric: Metric::Steps,
+            start: 0,
+            end,
+            bucket: Bucket::Day,
+        }
+        .into()
+    }
+
+    #[test]
+    fn plain_options_stay_valid() {
+        let query = steps(86_400_000);
+        assert!(query.validate().is_ok());
+        assert_eq!(
+            (
+                query.bucket_minutes,
+                query.sources,
+                query.separate_by_source
+            ),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn minute_buckets_are_bounded() {
+        let minutes = |minutes, end| {
+            let mut query = steps(end);
+            query.bucket_minutes = Some(minutes);
+            query.validate()
+        };
+        assert!(minutes(15, 86_400_000).is_ok());
+        assert!(minutes(1, 5000 * 60_000).is_ok());
+        assert!(minutes(0, 86_400_000).is_err());
+        assert!(minutes(1, 30 * 86_400_000).is_err());
+    }
+
+    #[test]
+    fn records_are_not_aggregatable() {
+        let mut query = steps(1);
+        query.metric = Metric::Sleep;
+        assert!(query.validate().is_err());
     }
 }

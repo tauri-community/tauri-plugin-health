@@ -73,13 +73,8 @@ class HealthPlugin: Plugin {
     }
 
     @objc public func queryAggregated(_ invoke: Invoke) throws {
-        let args = try invoke.parseArgs(QueryAggregatedOptions.self)
-        queries.aggregate(
-            metric: args.metric,
-            start: date(fromMs: args.start),
-            end: date(fromMs: args.end),
-            hourly: args.bucket == .hour
-        ) { result in
+        let args = try invoke.parseArgs(AggregatedQuery.self)
+        queries.aggregate(args) { result in
             switch result {
             case .success(let buckets):
                 invoke.resolve(QueryAggregatedResponse(buckets: buckets))
@@ -90,9 +85,10 @@ class HealthPlugin: Plugin {
     }
 
     @objc public func querySleep(_ invoke: Invoke) throws {
-        let args = try invoke.parseArgs(QueryRangeOptions.self)
-        queries.sleepSessions(start: date(fromMs: args.start), end: date(fromMs: args.end)) {
-            result in
+        let args = try invoke.parseArgs(RecordsQuery.self)
+        queries.sleepSessions(
+            start: date(fromMs: args.start), end: date(fromMs: args.end), sources: args.sources
+        ) { result in
             switch result {
             case .success(let sessions):
                 invoke.resolve(QuerySleepResponse(sessions: sessions))
@@ -103,8 +99,10 @@ class HealthPlugin: Plugin {
     }
 
     @objc public func queryWorkouts(_ invoke: Invoke) throws {
-        let args = try invoke.parseArgs(QueryRangeOptions.self)
-        queries.workouts(start: date(fromMs: args.start), end: date(fromMs: args.end)) { result in
+        let args = try invoke.parseArgs(RecordsQuery.self)
+        queries.workouts(
+            start: date(fromMs: args.start), end: date(fromMs: args.end), sources: args.sources
+        ) { result in
             switch result {
             case .success(let workouts):
                 invoke.resolve(QueryWorkoutsResponse(workouts: workouts))
@@ -115,11 +113,12 @@ class HealthPlugin: Plugin {
     }
 
     @objc public func queryHeartRateSamples(_ invoke: Invoke) throws {
-        let args = try invoke.parseArgs(QueryHeartRateSamplesOptions.self)
+        let args = try invoke.parseArgs(HeartRateSamplesQuery.self)
         queries.heartRateSamples(
             start: date(fromMs: args.start),
             end: date(fromMs: args.end),
-            limit: Int(args.limit ?? 1000)
+            limit: Int(args.limit ?? 1000),
+            sources: args.sources
         ) { result in
             switch result {
             case .success(let samples):
@@ -137,6 +136,22 @@ class HealthPlugin: Plugin {
             switch result {
             case .success(let summaries):
                 invoke.resolve(QueryActivitySummaryResponse(summaries: summaries))
+            case .failure(let error):
+                invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc public func listSources(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(ListSourcesOptions.self)
+        queries.listSources(
+            metric: args.metric,
+            start: args.start.map { date(fromMs: $0) },
+            end: args.end.map { date(fromMs: $0) }
+        ) { result in
+            switch result {
+            case .success(let sources):
+                invoke.resolve(ListSourcesResponse(sources: sources))
             case .failure(let error):
                 invoke.reject(error.localizedDescription)
             }

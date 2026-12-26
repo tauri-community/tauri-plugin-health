@@ -41,25 +41,28 @@ impl<R: Runtime> Health<R> {
     #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
-        _options: QueryAggregatedOptions,
+        _options: impl Into<AggregatedQuery>,
     ) -> crate::Result<QueryAggregatedResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "sleep")]
-    pub fn query_sleep(&self, _options: QueryRangeOptions) -> crate::Result<QuerySleepResponse> {
+    pub fn query_sleep(
+        &self,
+        _options: impl Into<RecordsQuery>,
+    ) -> crate::Result<QuerySleepResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "workouts")]
     pub fn query_workouts(
         &self,
-        _options: QueryRangeOptions,
+        _options: impl Into<RecordsQuery>,
     ) -> crate::Result<QueryWorkoutsResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "heart-rate")]
     pub fn query_heart_rate_samples(
         &self,
-        _options: QueryHeartRateSamplesOptions,
+        _options: impl Into<HeartRateSamplesQuery>,
     ) -> crate::Result<QueryHeartRateSamplesResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
@@ -68,6 +71,10 @@ impl<R: Runtime> Health<R> {
         &self,
         _options: QueryRangeOptions,
     ) -> crate::Result<QueryActivitySummaryResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn list_sources(&self, _options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
 

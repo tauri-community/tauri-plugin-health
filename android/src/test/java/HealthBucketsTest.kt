@@ -3,15 +3,15 @@ package app.tauri.health
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class HealthBucketsTest {
     private val berlin = ZoneId.of("Europe/Berlin")
 
-    private fun at(text: String, zone: ZoneId = berlin): Long =
-        ZonedDateTime.parse("$text[${zone.id}]", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm'['VV']'"))
-            .toInstant().toEpochMilli()
+    private fun at(text: String): Long =
+        LocalDateTime.parse(text.replace(' ', 'T')).atZone(berlin).toInstant().toEpochMilli()
 
     @Test
     fun `day buckets start at local midnight`() {
@@ -47,14 +47,59 @@ class HealthBucketsTest {
     }
 
     @Test
+    fun `week buckets start on the given weekday`() {
+        // 2026-03-11 is a Wednesday.
+        val from = at("2026-03-11 09:00")
+        val to = at("2026-03-17 09:00")
+        assertEquals(
+            listOf(
+                Span(at("2026-03-09 00:00"), at("2026-03-16 00:00")),
+                Span(at("2026-03-16 00:00"), at("2026-03-23 00:00")),
+            ),
+            HealthBuckets.bounds(from, to, Bucket.Week, berlin, weekStart = DayOfWeek.MONDAY),
+        )
+        assertEquals(
+            listOf(at("2026-03-08 00:00"), at("2026-03-15 00:00")),
+            HealthBuckets.bounds(from, to, Bucket.Week, berlin, weekStart = DayOfWeek.SUNDAY)
+                .map { it.start },
+        )
+    }
+
+    @Test
+    fun `month buckets follow the calendar`() {
+        assertEquals(
+            listOf(
+                Span(at("2026-01-01 00:00"), at("2026-02-01 00:00")),
+                Span(at("2026-02-01 00:00"), at("2026-03-01 00:00")),
+            ),
+            HealthBuckets.bounds(
+                at("2026-01-31 12:00"), at("2026-03-01 00:00"), Bucket.Month, berlin,
+            ),
+        )
+    }
+
+    @Test
+    fun `minutes replace the bucket`() {
+        val start = at("2026-03-10 15:20")
+        val quarter = 15 * 60_000L
+        assertEquals(
+            listOf(
+                Span(start, start + quarter),
+                Span(start + quarter, start + 2 * quarter),
+            ),
+            HealthBuckets.bounds(start, start + 2 * quarter, Bucket.Day, berlin, minutes = 15),
+        )
+    }
+
+    @Test
     fun `averages per bucket and leaves empty buckets out`() {
         val bounds = listOf(Span(0, 10), Span(10, 20), Span(20, 30))
         val buckets = HealthBuckets.average(
             listOf(
-                Reading(25, 97.0, "a"),
-                Reading(1, 95.0, "a"),
-                Reading(9, 99.0, "b"),
-                Reading(30, 50.0, "a"),
+                Reading(25, 97.0),
+                Reading(1, 95.0),
+                Reading(9, 99.0),
+                Reading(30, 50.0),
             ),
             bounds,
             HealthUnit.Percent,
