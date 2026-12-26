@@ -42,8 +42,9 @@ impl<R: Runtime> Health<R> {
     #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
-        _options: impl Into<AggregatedQuery>,
+        options: impl Into<AggregatedQuery>,
     ) -> crate::Result<QueryAggregatedResponse> {
+        options.into().validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "sleep")]

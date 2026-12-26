@@ -298,7 +298,10 @@ export interface Workout {
 	 */
 	rawActivityType: number;
 	durationSec: number;
-	/** kcal */
+	/**
+	 * Active kcal. On Android `queryWorkouts` only looks this and the
+	 * distance up for the last 100 workouts of the range.
+	 */
 	calories?: number;
 	distanceMeters?: number;
 	/** Recording app/device name (iOS) or package (Android). */
@@ -378,10 +381,11 @@ export interface HealthRecord {
 
 export interface GetChangesResponse {
 	/**
-	 * New and edited records. Store them by `id`: on Android an edited
-	 * record comes with the id it already had. HealthKit never edits, it
-	 * deletes a record and adds a new one. A record that belongs to two of the metrics you follow
-	 * is listed for each of them.
+	 * New and edited records. On Android an edited record comes with the id
+	 * it already had. HealthKit never edits, it deletes a record and adds a
+	 * new one. A record that belongs to two of the metrics you follow, like
+	 * `workouts` and `exerciseTime` on Android, is listed for each of them:
+	 * store them by `metric` and `id` together.
 	 */
 	changes: HealthRecord[];
 	/**
@@ -399,8 +403,9 @@ export interface GetChangesResponse {
 	/**
 	 * Android only: the token was not used for 30 days, and Health Connect
 	 * no longer knows what changed since. `changes` is empty and
-	 * `nextToken` is a new token that starts now. Read the time range you
-	 * need again, then go on with `nextToken`.
+	 * `nextToken` is a new token that starts now. Replace what you have
+	 * with a fresh read, because deletions from that time are not listed
+	 * any more, then go on with `nextToken`.
 	 */
 	tokenExpired: boolean;
 }

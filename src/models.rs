@@ -347,6 +347,11 @@ impl AggregatedQuery {
                 self.metric
             )));
         }
+        if self.end < self.start {
+            return Err(crate::Error::InvalidArgs(
+                "`end` must not be before `start`".into(),
+            ));
+        }
         if let Some(minutes) = self.bucket_minutes {
             if minutes == 0 {
                 return Err(crate::Error::InvalidArgs(
@@ -641,7 +646,8 @@ pub struct Workout {
     #[typeshare(serialized_as = "I54")]
     pub raw_activity_type: i64,
     pub duration_sec: f64,
-    /// kcal
+    /// Active kcal. On Android `queryWorkouts` only looks this and the
+    /// distance up for the last 100 workouts of the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calories: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1140,10 +1146,11 @@ pub struct HealthRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetChangesResponse {
-    /// New and edited records. Store them by `id`: on Android an edited
-    /// record comes with the id it already had. HealthKit never edits, it
-    /// deletes a record and adds a new one. A record that belongs to two of the metrics you follow
-    /// is listed for each of them.
+    /// New and edited records. On Android an edited record comes with the id
+    /// it already had. HealthKit never edits, it deletes a record and adds a
+    /// new one. A record that belongs to two of the metrics you follow, like
+    /// `workouts` and `exerciseTime` on Android, is listed for each of them:
+    /// store them by `metric` and `id` together.
     pub changes: Vec<HealthRecord>,
     /// Ids of records that are gone. Handle these after `changes`. They can
     /// contain ids that you never saw.
@@ -1155,8 +1162,9 @@ pub struct GetChangesResponse {
     pub has_more: bool,
     /// Android only: the token was not used for 30 days, and Health Connect
     /// no longer knows what changed since. `changes` is empty and
-    /// `nextToken` is a new token that starts now. Read the time range you
-    /// need again, then go on with `nextToken`.
+    /// `nextToken` is a new token that starts now. Replace what you have
+    /// with a fresh read, because deletions from that time are not listed
+    /// any more, then go on with `nextToken`.
     pub token_expired: bool,
 }
 
@@ -1398,6 +1406,12 @@ mod tests {
         assert!(minutes(1, 5000 * 60_000).is_ok());
         assert!(minutes(0, 86_400_000).is_err());
         assert!(minutes(1, 30 * 86_400_000).is_err());
+    }
+
+    #[test]
+    fn ranges_do_not_run_backwards() {
+        assert!(steps(0).validate().is_ok());
+        assert!(steps(-1).validate().is_err());
     }
 
     #[test]

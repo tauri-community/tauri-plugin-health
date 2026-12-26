@@ -541,6 +541,11 @@ final class HealthQueries {
         start: Date, end: Date, limit: Int, sources: [String]?,
         completion: @escaping (Result<[HeartRateSample], Error>) -> Void
     ) {
+        // HealthKit takes 0 for no limit.
+        guard limit > 0 else {
+            completion(.success([]))
+            return
+        }
         let bpmUnit = HKUnit.count().unitDivided(by: .minute())
         // Newest first so `limit` keeps the most recent; reversed below.
         samples(

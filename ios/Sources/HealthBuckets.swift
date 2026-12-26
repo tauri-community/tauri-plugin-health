@@ -37,15 +37,18 @@ enum HealthBuckets {
         }
     }
 
-    /// The buckets of a grid up to `end`.
+    /// The buckets of a grid up to `end`. Where the clocks change at midnight a
+    /// day can start at 1:00, and the days after it must not.
     static func bounds(
         _ grid: BucketGrid, end: Date, calendar: Calendar = .current
     ) -> [Range<Date>] {
+        let fixed = grid.interval.minute != nil || grid.interval.hour != nil
         var cursor = grid.anchor
         var bounds: [Range<Date>] = []
         while cursor < end {
-            guard let next = calendar.date(byAdding: grid.interval, to: cursor), next > cursor
-            else { break }
+            guard var next = calendar.date(byAdding: grid.interval, to: cursor) else { break }
+            if !fixed { next = calendar.startOfDay(for: next) }
+            guard next > cursor else { break }
             bounds.append(cursor..<next)
             cursor = next
         }

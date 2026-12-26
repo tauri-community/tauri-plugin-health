@@ -338,7 +338,8 @@ public struct Workout: Codable {
 	/// needs.
 	public let rawActivityType: Int64
 	public let durationSec: Double
-	/// kcal
+	/// Active kcal. On Android `queryWorkouts` only looks this and the
+	/// distance up for the last 100 workouts of the range.
 	public let calories: Double?
 	public let distanceMeters: Double?
 	/// Recording app/device name (iOS) or package (Android).
@@ -446,10 +447,11 @@ public struct HealthRecord: Codable {
 }
 
 public struct GetChangesResponse: Codable {
-	/// New and edited records. Store them by `id`: on Android an edited
-	/// record comes with the id it already had. HealthKit never edits, it
-	/// deletes a record and adds a new one. A record that belongs to two of the metrics you follow
-	/// is listed for each of them.
+	/// New and edited records. On Android an edited record comes with the id
+	/// it already had. HealthKit never edits, it deletes a record and adds a
+	/// new one. A record that belongs to two of the metrics you follow, like
+	/// `workouts` and `exerciseTime` on Android, is listed for each of them:
+	/// store them by `metric` and `id` together.
 	public let changes: [HealthRecord]
 	/// Ids of records that are gone. Handle these after `changes`. They can
 	/// contain ids that you never saw.
@@ -461,8 +463,9 @@ public struct GetChangesResponse: Codable {
 	public let hasMore: Bool
 	/// Android only: the token was not used for 30 days, and Health Connect
 	/// no longer knows what changed since. `changes` is empty and
-	/// `nextToken` is a new token that starts now. Read the time range you
-	/// need again, then go on with `nextToken`.
+	/// `nextToken` is a new token that starts now. Replace what you have
+	/// with a fresh read, because deletions from that time are not listed
+	/// any more, then go on with `nextToken`.
 	public let tokenExpired: Bool
 
 	public init(changes: [HealthRecord], deletedIds: [String], nextToken: String, hasMore: Bool, tokenExpired: Bool) {

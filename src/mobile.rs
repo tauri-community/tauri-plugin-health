@@ -66,8 +66,10 @@ impl<R: Runtime> Health<R> {
         &self,
         options: impl Into<AggregatedQuery>,
     ) -> crate::Result<QueryAggregatedResponse> {
+        let options = options.into();
+        options.validate()?;
         self.0
-            .run_mobile_plugin("queryAggregated", options.into())
+            .run_mobile_plugin("queryAggregated", options)
             .map_err(Into::into)
     }
     #[cfg(feature = "sleep")]
