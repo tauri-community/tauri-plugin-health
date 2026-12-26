@@ -162,17 +162,20 @@ const { granted, state } = await requestPermissions({
   read: ['steps', 'sleep', 'heartRate', 'workouts'],
 });
 
-// Daily steps for the past week, starting at midnight:
-const dayMs = 86_400_000;
-const midnight = new Date().setHours(0, 0, 0, 0);
+// Daily steps for the past week. setDate finds local midnight six days ago,
+// also when the clocks changed in between:
+const midnight = new Date();
+midnight.setHours(0, 0, 0, 0);
+midnight.setDate(midnight.getDate() - 6);
 const { buckets } = await queryAggregated({
   metric: 'steps',
-  start: midnight - 6 * dayMs,
+  start: midnight.getTime(),
   end: Date.now(),
   bucket: 'day',
 });
 
 // Last night's sleep with stages:
+const dayMs = 86_400_000;
 const { sessions } = await querySleep({
   start: Date.now() - dayMs,
   end: Date.now(),
@@ -285,8 +288,8 @@ let { token } = await getSyncToken({ metrics: ['steps', 'sleep', 'workouts'] });
 let page;
 do {
   page = await getChanges(token);
-  if (page.tokenExpired) await readEverythingAgain();
-  await saveById(page.changes);
+  if (page.tokenExpired) await replaceMyCopy();
+  await save(page.changes); // by metric and id together
   await removeById(page.deletedIds);
   token = page.nextToken;
   await storeToken(token);
@@ -299,8 +302,13 @@ times and source, plus a `value`, a `workout` or sleep `stages`. On Android an
 edited record arrives with the `id` it already had.
 
 - `tokenExpired` happens on Android when a token was not used for 30 days.
-  `nextToken` is then a fresh one that starts now, so read your range again and
-  carry on. A token that Health Connect does not recognise counts as expired.
+  `nextToken` is then a fresh one that starts now. Replace your copy with a new
+  read of the range, because deletions from that time are not listed any more,
+  and carry on. A token that Health Connect does not recognise counts as
+  expired.
+- A record can belong to two of the metrics you follow, for example `workouts`
+  and `exerciseTime` on Android. It is then listed once for each, with the same
+  `id`.
 - Android leaves out new records about a time that your app may not read yet,
   see the history window [below](#platform-contract--read-these).
 - iOS cleans up its list of deleted records after a while. If an app was not
@@ -502,10 +510,15 @@ series of samples, and those share one `id`.
 - **Day buckets on Android count from `start`**, on iOS they begin at
   midnight. Pass local midnight as `start` to get calendar days on both.
 - **Records at the edge of the range**: iOS returns sleep, workouts and heart
-  rate that overlap the range, Android those whose record starts inside it. A
+  rate that overlap the range, Android the sleep and the workouts that start
+  inside it. A
   night starts the day before it ends, so ask for sleep from the evening
   before. From midnight, iOS cuts off the first stages and Android leaves the
   night out.
+- **Long lists of workouts on Android**: `queryWorkouts` returns all of them,
+  but only the last 100 of the range have `calories` and `distanceMeters`,
+  because each one takes a request of its own. `queryWorkoutDetail` has the
+  numbers of the older ones.
 - **`distance` on iOS** is walking and running only. Android counts everything
   that was recorded, bike rides included.
 - **`exerciseTime` is not the same number on both platforms.** iOS counts
