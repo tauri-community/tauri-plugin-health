@@ -431,7 +431,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 ),
             )
             response.records.forEach { action(it) }
-            pageToken = response.pageToken
+            // On Android 13 and lower the last page has an empty token, not none.
+            pageToken = response.pageToken?.takeIf { it.isNotEmpty() }
         } while (pageToken != null)
     }
 
