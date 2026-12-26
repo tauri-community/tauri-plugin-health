@@ -159,7 +159,11 @@ export async function querySleep(options: {
   return await invoke('plugin:health|query_sleep', { options });
 }
 
-/** Workouts / exercise sessions in the range. */
+/**
+ * Workouts / exercise sessions in the range. On Android only the last 100 of
+ * them come with `calories` and `distanceMeters`, {@link queryWorkoutDetail}
+ * has those of the others.
+ */
 export async function queryWorkouts(options: {
   start: number;
   end: number;

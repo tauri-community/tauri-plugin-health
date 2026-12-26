@@ -80,6 +80,11 @@ private fun Invoke.resolveWire(value: Any) {
 /** Apps in front may ask Health Connect far more often than this. */
 private const val POLL_INTERVAL_MS = 15_000L
 
+private const val MAX_WORKOUTS_WITH_TOTALS = 100
+
+/** Longer than any app keeps adding heart rates to one record. */
+private val LONGEST_SERIES = Duration.ofDays(1)
+
 private fun originFilter(sources: List<String>?): Set<DataOrigin> =
     sources.orEmpty().map { DataOrigin(it) }.toSet()
 
@@ -624,49 +629,23 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
         scope.launch {
             try {
-                val workouts = mutableListOf<Workout>()
-                var pageToken: String? = null
-                // Calories/distance need a per-session aggregate (N+1); cap
-                // the enriched session count to bound the cost.
-                val maxSessions = 100
-                outer@ do {
-                    val response = healthClient.readRecords(
-                        ReadRecordsRequest(
-                            recordType = ExerciseSessionRecord::class,
-                            timeRangeFilter = rangeOf(args.start, args.end),
-                            dataOriginFilter = args.originFilter(),
-                            pageToken = pageToken,
-                        ),
-                    )
-                    for (record in response.records) {
-                        if (workouts.size >= maxSessions) break@outer
-                        var workout = HealthMapping.workout(record)
-                        try {
-                            val aggregate = healthClient.aggregate(
-                                AggregateRequest(
-                                    metrics = setOf(
-                                        ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
-                                        DistanceRecord.DISTANCE_TOTAL,
-                                    ),
-                                    timeRangeFilter = TimeRangeFilter.between(
-                                        record.startTime,
-                                        record.endTime,
-                                    ),
-                                    dataOriginFilter = args.originFilter(),
-                                ),
-                            )
-                            workout = workout.copy(
-                                calories = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]
-                                    ?.inKilocalories,
-                                distanceMeters = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inMeters,
-                            )
-                        } catch (_: Exception) {
-                            // Enrichment is best-effort (may lack permissions).
-                        }
-                        workouts.add(workout)
+                val records = mutableListOf<ExerciseSessionRecord>()
+                forEachRecord(
+                    healthClient, ExerciseSessionRecord::class,
+                    rangeOf(args.start, args.end), args.originFilter(),
+                ) { records.add(it) }
+                // Calories and distance take a request per workout, and Health
+                // Connect limits how many an app may send.
+                val metrics = readable(healthClient, listOf(Metric.ActiveCalories, Metric.Distance))
+                val rest = records.size - MAX_WORKOUTS_WITH_TOTALS
+                val workouts = records.sortedBy { it.startTime }.mapIndexed { i, record ->
+                    val workout = HealthMapping.workout(record)
+                    if (i < rest || metrics.isEmpty()) {
+                        workout
+                    } else {
+                        withTotals(healthClient, workout, record, metrics, args.originFilter())
                     }
-                    pageToken = response.pageToken
-                } while (pageToken != null)
+                }
                 invoke.resolveWire(QueryWorkoutsResponse(workouts))
             } catch (e: SecurityException) {
                 invoke.reject("permission not granted: ${e.message}")
@@ -674,6 +653,40 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: "queryWorkouts failed")
             }
         }
+    }
+
+    /** The metrics that the app may read right now. */
+    private suspend fun readable(
+        healthClient: HealthConnectClient,
+        metrics: List<Metric>,
+    ): List<Metric> {
+        val granted = healthClient.permissionController.getGrantedPermissions()
+        return metrics.filter { HealthMapping.readPermission(it) in granted }
+    }
+
+    /** Best effort: a workout without its totals is better than none. */
+    private suspend fun withTotals(
+        healthClient: HealthConnectClient,
+        workout: Workout,
+        record: ExerciseSessionRecord,
+        metrics: List<Metric>,
+        origins: Set<DataOrigin>,
+    ): Workout = try {
+        val result = healthClient.aggregate(
+            AggregateRequest(
+                metrics = metrics.flatMap { aggregateMetricsFor(it) }.toSet(),
+                timeRangeFilter = TimeRangeFilter.between(record.startTime, record.endTime),
+                dataOriginFilter = origins,
+            ),
+        )
+        workout.copy(
+            calories = result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories,
+            distanceMeters = result[DistanceRecord.DISTANCE_TOTAL]?.inMeters,
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        workout
     }
 
     @Command
@@ -743,11 +756,13 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         healthClient: HealthConnectClient,
         record: ExerciseSessionRecord,
     ): WorkoutStats {
-        val granted = healthClient.permissionController.getGrantedPermissions()
-        val metrics = listOf(
-            Metric.ActiveCalories, Metric.TotalCalories, Metric.Distance, Metric.Steps,
-            Metric.FlightsClimbed, Metric.HeartRate,
-        ).filter { HealthMapping.readPermission(it) in granted }
+        val metrics = readable(
+            healthClient,
+            listOf(
+                Metric.ActiveCalories, Metric.TotalCalories, Metric.Distance, Metric.Steps,
+                Metric.FlightsClimbed, Metric.HeartRate,
+            ),
+        )
         if (metrics.isEmpty()) return WorkoutStats()
         val result = healthClient.aggregate(
             AggregateRequest(
@@ -778,14 +793,18 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         scope.launch {
             try {
                 val all = mutableListOf<HeartRateSample>()
+                // Health Connect picks records by their start, and one holds a
+                // series: look further back, and only keep what is in range.
                 forEachRecord(
                     healthClient, HeartRateRecord::class,
-                    rangeOf(args.start, args.end), originFilter(args.sources),
+                    rangeOf(args.start - LONGEST_SERIES.toMillis(), args.end),
+                    originFilter(args.sources),
                 ) { record ->
                     val source = record.metadata.dataOrigin.packageName
                     val device = HealthMapping.device(record.metadata.device)
                     val method = HealthMapping.recordingMethod(record.metadata.recordingMethod)
                     for (sample in record.samples) {
+                        if (sample.time.toEpochMilli() !in args.start until args.end) continue
                         all.add(
                             HeartRateSample(
                                 timestamp = sample.time.toEpochMilli(),
