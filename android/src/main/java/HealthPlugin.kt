@@ -63,6 +63,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.Period
@@ -100,7 +101,9 @@ private const val HEALTH_CONNECT_STORE_URL =
 
 @TauriPlugin
 class HealthPlugin(private val activity: Activity) : Plugin(activity) {
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    // Off the main thread: a month of heart rates takes a while to turn into
+    // JSON, and the app cannot react to a touch in the meantime.
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private val client: HealthConnectClient?
         get() = if (HealthConnectClient.getSdkStatus(activity) == HealthConnectClient.SDK_AVAILABLE) {
@@ -742,7 +745,9 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     args.requestRouteConsent == true && consent == null
                 ) {
                     val intent = contract.createIntent(activity, args.id)
-                    screens.show(Screen(invoke, intent, "onExerciseRouteResult"))
+                    withContext(Dispatchers.Main) {
+                        screens.show(Screen(invoke, intent, "onExerciseRouteResult"))
+                    }
                     return@launch
                 }
                 val route = when (result) {
@@ -1009,7 +1014,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // Health Connect has no way to tell an app about changes, so look for them
-    // while the app is in front. Everything here runs on the main thread.
+    // while the app is in front. The watches belong to the main thread.
 
     private class Watch(val metrics: List<Metric>, var token: String, val channel: Channel)
 
@@ -1024,15 +1029,17 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         withClient(invoke, "startWatching") {
             requireRead(it, options.metrics)
             val token = newToken(it, options.metrics)
-            watches[args.channel.id] = Watch(options.metrics, token, args.channel)
-            startPolling()
+            withContext(Dispatchers.Main) {
+                watches[args.channel.id] = Watch(options.metrics, token, args.channel)
+                startPolling()
+            }
         }
     }
 
     @Command
     fun stopWatching(invoke: Invoke) {
         val args = WireJson.parse<WatchRef>(invoke.getRawArgs())
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             watches.remove(args.id)
             if (watches.isEmpty()) polling?.cancel()
             invoke.resolve()
@@ -1051,7 +1058,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun startPolling() {
         if (!inFront || watches.isEmpty() || polling?.isActive == true) return
-        polling = scope.launch {
+        polling = scope.launch(Dispatchers.Main) {
             while (true) {
                 watches.values.toList().forEach { look(it) }
                 delay(POLL_INTERVAL_MS)
@@ -1061,7 +1068,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     private suspend fun look(watch: Watch) {
         try {
-            val page = client?.let { allChanges(it, watch.token) } ?: return
+            val healthClient = client ?: return
+            val page = withContext(Dispatchers.Default) { allChanges(healthClient, watch.token) }
             watch.token = page.nextToken
             // A deletion does not say what was deleted.
             val changed = if (page.tokenExpired || page.deletedIds.isNotEmpty()) {
