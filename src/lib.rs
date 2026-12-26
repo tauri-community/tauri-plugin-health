@@ -12,6 +12,7 @@
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
+    webview::PageLoadEvent,
     Manager, Runtime,
 };
 
@@ -92,7 +93,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(desktop)]
             let health = desktop::init(app, api)?;
             app.manage(health);
+            app.manage(commands::PageWatches::default());
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                commands::drop_page_watches(webview);
+            }
         })
         .build()
 }
