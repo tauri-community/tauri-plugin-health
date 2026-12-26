@@ -145,9 +145,10 @@ export async function listSources(options: {
 }
 
 /**
- * Sleep sessions overlapping the range, with stage timelines.
+ * Sleep sessions with stage timelines. Start the range on the evening before.
  *
- * Android returns Health Connect's native sessions. iOS reconstructs
+ * Android returns Health Connect's native sessions, those that start inside
+ * the range. iOS takes the stages inside the range and reconstructs
  * sessions from HealthKit samples (grouped per source, split on >60 min
  * gaps) — grouping may differ slightly from the Health app's.
  */
