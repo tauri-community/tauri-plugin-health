@@ -57,7 +57,7 @@
   {#if error}
     <p class="error">{error}</p>
   {:else if !day}
-    <p class="muted">No activity summary in range.</p>
+    <p class="muted">No rings in this range.</p>
   {:else}
     <div class="rings">
       <svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true">
@@ -80,7 +80,7 @@
         <p class="muted">{new Date(day.start).toLocaleDateString()}</p>
         {#each rings as ring (ring.name)}
           <p class="ring-row">
-            <span class="swatch" style:background={ring.color}></span>
+            <span class="dot" style:background={ring.color}></span>
             {ring.name} {Math.round(ring.value)}{#if ring.goal}/{Math.round(ring.goal)}{/if}
             {ring.unit}
           </p>

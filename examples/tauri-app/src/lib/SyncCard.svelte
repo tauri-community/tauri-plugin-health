@@ -129,7 +129,7 @@
 <div class="card">
   <h2>
     <span>What changed</span>
-    {#if live && token}<span class="chip">live</span>{/if}
+    {#if live && token}<span class="live">live</span>{/if}
   </h2>
   {#if token}
     <button onclick={check}>Check for changes</button>
@@ -144,7 +144,7 @@
     {status || (token ? 'Continues from the last check.' : 'Fetches only what is new since then.')}
   </p>
   {#each added.slice(-5) as record (record.metric + record.id)}
-    <p class="source-row">
+    <p class="row">
       <span>{record.metric}: {describe(record)}</span>
       <span class="muted">{fmtTime(record.start)}</span>
     </p>

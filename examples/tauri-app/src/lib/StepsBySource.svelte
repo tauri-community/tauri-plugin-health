@@ -36,16 +36,16 @@
   {#if error}
     <p class="error">{error}</p>
   {:else if rows.length === 0}
-    <p class="muted">Nothing recorded steps in range.</p>
+    <p class="muted">Nothing recorded steps in this range.</p>
   {:else}
     {#each rows as row (row.id)}
-      <p class="source-row">
+      <p class="row">
         <span>{row.name}</span>
         <span>{Math.round(row.steps).toLocaleString()}</span>
       </p>
     {/each}
     <p class="muted">
-      Sources can overlap. The total above counts every step once.
+      Sources can overlap, so these can add up to more than the total.
     </p>
   {/if}
 </div>

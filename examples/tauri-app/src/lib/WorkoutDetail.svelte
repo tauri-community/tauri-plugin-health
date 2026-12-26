@@ -1,7 +1,7 @@
 <script>
   import { queryWorkoutDetail } from '@sosweetham/tauri-plugin-health-api';
 
-  let { id } = $props();
+  let { id, workout } = $props();
 
   let detail = $state(null);
   let error = $state('');
@@ -33,6 +33,8 @@
         ].filter(([, value]) => value !== undefined)
       : [],
   );
+
+  const device = $derived(workout.device?.name ?? workout.device?.model);
 
   /** The route as an SVG path. Longitude shrinks with the latitude. */
   const path = $derived.by(() => {
@@ -66,9 +68,12 @@
     <button onclick={() => load(id, true)}>Ask for the route</button>
   {/if}
   {#each stats as [name, value, unit] (name)}
-    <p class="source-row">
+    <p class="row">
       <span class="muted">{name}</span>
       <span>{Math.round(value).toLocaleString()} {unit}</span>
     </p>
   {/each}
+  <p class="row"><span class="muted">Recorded by</span><span>{workout.source}</span></p>
+  {#if device}<p class="row"><span class="muted">Device</span><span>{device}</span></p>{/if}
+  {#if workout.recordingMethod === 'manual'}<p class="muted">Added by hand</p>{/if}
 {/if}
