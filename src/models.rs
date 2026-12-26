@@ -64,6 +64,17 @@ pub enum HealthUnit {
     Ms,
 }
 
+/// How a heart-rate-variability value was computed.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HrvMeasure {
+    /// Standard deviation of NN intervals (iOS / HealthKit).
+    Sdnn,
+    /// Root mean square of successive differences (Android / Health Connect).
+    Rmssd,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +173,9 @@ pub struct AggregatedBucket {
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// `heartRateVariability` only: which HRV measure `value` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<HrvMeasure>,
 }
 
 #[typeshare]

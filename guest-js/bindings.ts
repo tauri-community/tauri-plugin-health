@@ -13,6 +13,14 @@ export enum HealthUnit {
 	Ms = "ms",
 }
 
+/** How a heart-rate-variability value was computed. */
+export enum HrvMeasure {
+	/** Standard deviation of NN intervals (iOS / HealthKit). */
+	Sdnn = "sdnn",
+	/** Root mean square of successive differences (Android / Health Connect). */
+	Rmssd = "rmssd",
+}
+
 export interface AggregatedBucket {
 	/** Epoch ms, device-local bucket bounds. */
 	start: number;
@@ -30,6 +38,8 @@ export interface AggregatedBucket {
 	 */
 	min?: number;
 	max?: number;
+	/** `heartRateVariability` only: which HRV measure `value` is. */
+	measure?: HrvMeasure;
 }
 
 export enum HealthPlatform {

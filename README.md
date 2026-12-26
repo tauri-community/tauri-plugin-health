@@ -17,7 +17,8 @@ stages**.
 > **HRV platform contract.** iOS reads **SDNN**
 > (`heartRateVariabilitySDNN`), Android reads **RMSSD**
 > (`HeartRateVariabilityRmssdRecord`) — both in `ms` but **not comparable
-> across platforms or methods**. Treat HRV as baseline-relative only:
+> across platforms or methods**. Every HRV bucket says which one it is in
+> `measure` (`'sdnn'` or `'rmssd'`). Treat HRV as baseline-relative only:
 > compare a value against the same user's rolling baseline on the same
 > device. Health Connect has no native HRV aggregate, so on Android
 > `queryAggregated` reads the raw records and buckets them itself (same

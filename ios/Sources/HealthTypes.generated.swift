@@ -15,6 +15,14 @@ public enum HealthUnit: String, Codable {
 	case ms
 }
 
+/// How a heart-rate-variability value was computed.
+public enum HrvMeasure: String, Codable {
+	/// Standard deviation of NN intervals (iOS / HealthKit).
+	case sdnn
+	/// Root mean square of successive differences (Android / Health Connect).
+	case rmssd
+}
+
 public struct AggregatedBucket: Codable {
 	/// Epoch ms, device-local bucket bounds.
 	public let start: Int64
@@ -28,14 +36,17 @@ public struct AggregatedBucket: Codable {
 	/// heartRateVariability).
 	public let min: Double?
 	public let max: Double?
+	/// `heartRateVariability` only: which HRV measure `value` is.
+	public let measure: HrvMeasure?
 
-	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?) {
+	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?, measure: HrvMeasure?) {
 		self.start = start
 		self.end = end
 		self.value = value
 		self.unit = unit
 		self.min = min
 		self.max = max
+		self.measure = measure
 	}
 }
 

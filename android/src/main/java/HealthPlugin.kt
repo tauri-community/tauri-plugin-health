@@ -305,6 +305,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     unit = HealthUnit.Ms,
                     min = min,
                     max = max,
+                    measure = HrvMeasure.Rmssd,
                 ),
             )
         }

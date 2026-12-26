@@ -65,13 +65,14 @@ final class HealthQueries {
                             start: Self.ms(stats.startDate), end: Self.ms(stats.endDate),
                             value: avg.doubleValue(for: unit), unit: unitName,
                             min: stats.minimumQuantity()?.doubleValue(for: unit),
-                            max: stats.maximumQuantity()?.doubleValue(for: unit)))
+                            max: stats.maximumQuantity()?.doubleValue(for: unit),
+                            measure: metric == .heartRateVariability ? .sdnn : nil))
                 } else {
                     let sum = stats.sumQuantity()?.doubleValue(for: unit) ?? 0
                     buckets.append(
                         AggregatedBucket(
                             start: Self.ms(stats.startDate), end: Self.ms(stats.endDate),
-                            value: sum, unit: unitName, min: nil, max: nil))
+                            value: sum, unit: unitName, min: nil, max: nil, measure: nil))
                 }
             }
             completion(.success(buckets))
@@ -128,7 +129,7 @@ final class HealthQueries {
                         byStart[bucket.start] = AggregatedBucket(
                             start: existing.start, end: existing.end,
                             value: existing.value + bucket.value,
-                            unit: existing.unit, min: nil, max: nil)
+                            unit: existing.unit, min: nil, max: nil, measure: nil)
                     } else {
                         byStart[bucket.start] = bucket
                     }

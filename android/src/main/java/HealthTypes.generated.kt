@@ -24,6 +24,17 @@ enum class HealthUnit(val string: String) {
 	Ms("ms"),
 }
 
+/// How a heart-rate-variability value was computed.
+@Serializable
+enum class HrvMeasure(val string: String) {
+	/// Standard deviation of NN intervals (iOS / HealthKit).
+	@SerialName("sdnn")
+	Sdnn("sdnn"),
+	/// Root mean square of successive differences (Android / Health Connect).
+	@SerialName("rmssd")
+	Rmssd("rmssd"),
+}
+
 @Serializable
 data class AggregatedBucket (
 	/// Epoch ms, device-local bucket bounds.
@@ -37,7 +48,9 @@ data class AggregatedBucket (
 	/// Heart metrics only (heartRate / restingHeartRate /
 	/// heartRateVariability).
 	val min: Double? = null,
-	val max: Double? = null
+	val max: Double? = null,
+	/// `heartRateVariability` only: which HRV measure `value` is.
+	val measure: HrvMeasure? = null
 )
 
 @Serializable

@@ -23,7 +23,11 @@
   const total = $derived(buckets.reduce((sum, b) => sum + b.value, 0));
   const max = $derived(Math.max(1, ...buckets.map((b) => b.value)));
   const unit = $derived(buckets[0]?.unit ?? '');
-  const isAvg = $derived(metric === 'heartRate');
+  // Heart metrics are averages, so adding their buckets up means nothing.
+  const isAvg = $derived(
+    ['heartRate', 'restingHeartRate', 'heartRateVariability'].includes(metric),
+  );
+  const measure = $derived(buckets[0]?.measure);
 
   function fmt(value) {
     return value >= 100 ? Math.round(value).toLocaleString() : value.toFixed(1);
@@ -32,7 +36,7 @@
 
 <div class="card">
   <h2>
-    {title}
+    <span>{title}{#if measure}<span class="muted"> ({measure.toUpperCase()})</span>{/if}</span>
     <span class="total">
       {#if buckets.length > 0}
         {isAvg

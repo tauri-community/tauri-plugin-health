@@ -36,6 +36,20 @@ class WireJsonTest {
     }
 
     @Test
+    fun `hrv bucket carries its measure`() {
+        val json = WireJson.stringify(
+            AggregatedBucket(
+                start = 1L, end = 2L, value = 42.0, unit = HealthUnit.Ms,
+                measure = HrvMeasure.Rmssd,
+            ),
+        )
+        assertEquals(
+            tree("""{"start":1,"end":2,"value":42.0,"unit":"ms","measure":"rmssd"}"""),
+            tree(json),
+        )
+    }
+
+    @Test
     fun `workout payload matches serde shape`() {
         val json = WireJson.stringify(
             Workout(
