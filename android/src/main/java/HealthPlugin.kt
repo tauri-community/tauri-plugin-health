@@ -189,7 +189,27 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
         val contract = PermissionController.createRequestPermissionResultContract()
         val intent: Intent = contract.createIntent(activity, permissions)
-        startActivityForResult(invoke, intent, "onHealthPermissionResult")
+        screens.show(Screen(invoke, intent, "onHealthPermissionResult"))
+    }
+
+    private class Screen(val invoke: Invoke, val intent: Intent, val callback: String)
+
+    /** Everything about these runs on the main thread. */
+    private val screens = OneAtATime<Screen> { screen ->
+        try {
+            startActivityForResult(screen.invoke, screen.intent, screen.callback)
+            true
+        } catch (e: Exception) {
+            screen.invoke.reject(e.message ?: "could not open Health Connect")
+            false
+        }
+    }
+
+    /** The answer to a screen goes to the activity that opened it. */
+    @Deprecated("The other one takes a type that tauri-android does not pass on")
+    override fun onDestroy() {
+        if (!activity.isDestroyed) return
+        screens.clear().forEach { it.invoke.reject("the app was closed before the user answered") }
     }
 
     /** Left out when this device's Health Connect does not know them. */
@@ -210,6 +230,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @ActivityCallback
     fun onHealthPermissionResult(invoke: Invoke, result: ActivityResult) {
+        screens.closed()
         val args = WireJson.parse<PermissionsRequest>(invoke.getRawArgs())
         // The most robust source of truth is re-querying the grant set.
         withClient(invoke, "permission check") { permissions(it, args.read, args.write.orEmpty()) }
@@ -693,8 +714,10 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     fun queryWorkoutDetail(invoke: Invoke) = workoutDetail(invoke, consent = null)
 
     @ActivityCallback
-    fun onExerciseRouteResult(invoke: Invoke, result: ActivityResult) =
+    fun onExerciseRouteResult(invoke: Invoke, result: ActivityResult) {
+        screens.closed()
         workoutDetail(invoke, consent = result)
+    }
 
     /** [consent] is the answer to the route question, null before asking. */
     private fun workoutDetail(invoke: Invoke, consent: ActivityResult?) {
@@ -718,9 +741,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 if (result is ExerciseRouteResult.ConsentRequired &&
                     args.requestRouteConsent == true && consent == null
                 ) {
-                    startActivityForResult(
-                        invoke, contract.createIntent(activity, args.id), "onExerciseRouteResult",
-                    )
+                    val intent = contract.createIntent(activity, args.id)
+                    screens.show(Screen(invoke, intent, "onExerciseRouteResult"))
                     return@launch
                 }
                 val route = when (result) {
