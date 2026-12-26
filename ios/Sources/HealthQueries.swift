@@ -301,7 +301,7 @@ final class HealthQueries {
                     return Dictionary(grouping: samples) { $0.sourceRevision.source }
                         .flatMap { source, samples in buckets(of: samples, source: source) }
                         .filter { $0.value > 0 }
-                        .sorted { $0.start < $1.start }
+                        .sorted { ($0.start, $0.sourceId ?? "") < ($1.start, $1.sourceId ?? "") }
                 })
         }
     }
