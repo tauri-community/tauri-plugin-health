@@ -65,7 +65,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
 import java.time.temporal.WeekFields
@@ -357,8 +356,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             AggregateGroupByPeriodRequest(
                 metrics = aggregateMetricsFor(query.metric),
                 timeRangeFilter = TimeRangeFilter.between(
-                    LocalDateTime.ofInstant(Instant.ofEpochMilli(from), zone),
-                    LocalDateTime.ofInstant(Instant.ofEpochMilli(query.end), zone),
+                    HealthBuckets.localTime(from, zone),
+                    HealthBuckets.localTime(query.end, zone),
                 ),
                 timeRangeSlicer = period,
                 dataOriginFilter = origins,

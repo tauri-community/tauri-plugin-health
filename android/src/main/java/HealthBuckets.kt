@@ -9,6 +9,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
@@ -61,6 +62,17 @@ object HealthBuckets {
 
     private fun startOf(day: LocalDate, zone: ZoneId): Long =
         day.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /**
+     * What the clock shows at [time], but midnight for the start of a day that
+     * has no midnight because the clocks go forward then. Days, weeks and
+     * months counted from it stay on the calendar.
+     */
+    fun localTime(time: Long, zone: ZoneId): LocalDateTime {
+        val local = Instant.ofEpochMilli(time).atZone(zone)
+        val day = local.toLocalDate()
+        return if (startOf(day, zone) == time) day.atStartOfDay() else local.toLocalDateTime()
+    }
 
     /** Minutes of each bucket covered by at least one session. */
     fun minutes(

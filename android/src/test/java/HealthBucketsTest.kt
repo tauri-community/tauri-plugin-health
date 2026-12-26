@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -34,6 +35,26 @@ class HealthBucketsTest {
             at("2026-03-29 00:00"), at("2026-03-30 00:00"), Bucket.Day, berlin,
         ).single()
         assertEquals(23 * 3_600_000L, day.end - day.start)
+    }
+
+    @Test
+    fun `days stay on the calendar when one has no midnight`() {
+        // In Chile the clocks go from Saturday 24:00 to Sunday 1:00.
+        val santiago = ZoneId.of("America/Santiago")
+        val start = LocalDate.of(2026, 9, 6).atStartOfDay(santiago)
+        assertEquals(1, start.hour)
+        val from = HealthBuckets.localTime(start.toInstant().toEpochMilli(), santiago)
+        assertEquals(LocalDateTime.of(2026, 9, 6, 0, 0), from)
+        // This is how the rows of Health Connect turn back into times.
+        assertEquals(start.toInstant(), from.atZone(santiago).toInstant())
+        assertEquals(
+            LocalDate.of(2026, 9, 7).atStartOfDay(santiago).toInstant(),
+            from.plusDays(1).atZone(santiago).toInstant(),
+        )
+        assertEquals(
+            LocalDateTime.of(2026, 3, 10, 15, 20),
+            HealthBuckets.localTime(at("2026-03-10 15:20"), berlin),
+        )
     }
 
     @Test
