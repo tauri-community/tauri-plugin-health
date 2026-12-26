@@ -462,14 +462,17 @@ final class HealthQueries {
         }
         for sourceSamples in bySource.values {
             var current: [HKCategorySample] = []
+            // One "in bed" sample can cover a whole night of stages, so the
+            // last sample is not always the one that ends last.
+            var reached = Date.distantPast
             for sample in sourceSamples {
-                if let last = current.last,
-                    sample.startDate.timeIntervalSince(last.endDate) > maxGap
-                {
+                if !current.isEmpty, sample.startDate.timeIntervalSince(reached) > maxGap {
                     sessions.append(sleepSession(from: current))
                     current = []
+                    reached = .distantPast
                 }
                 current.append(sample)
+                reached = max(reached, sample.endDate)
             }
             sessions.append(sleepSession(from: current))
         }
