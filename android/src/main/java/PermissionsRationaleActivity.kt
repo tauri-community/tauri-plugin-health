@@ -8,9 +8,12 @@ package app.tauri.health
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -45,7 +48,16 @@ class PermissionsRationaleActivity : Activity() {
             })
         }
 
-        setContentView(ScrollView(this).apply { addView(layout) })
+        setContentView(ScrollView(this).apply {
+            // Below the status bar, which the page would run under otherwise.
+            fitsSystemWindows = true
+            addView(layout)
+        })
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (Build.VERSION.SDK_INT >= 30 && night != Configuration.UI_MODE_NIGHT_YES) {
+            val dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(dark, dark)
+        }
     }
 
     private fun privacyPolicyUrl(): String? = try {

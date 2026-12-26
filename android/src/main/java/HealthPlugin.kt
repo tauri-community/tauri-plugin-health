@@ -13,6 +13,7 @@ package app.tauri.health
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
@@ -89,6 +90,9 @@ class StartWatchingArgs {
     lateinit var options: JsonNode
     lateinit var channel: Channel
 }
+
+private const val HEALTH_CONNECT_STORE_URL =
+    "market://details?id=com.google.android.apps.healthdata&url=healthconnect%3A%2F%2Fonboarding"
 
 @TauriPlugin
 class HealthPlugin(private val activity: Activity) : Plugin(activity) {
@@ -1046,7 +1050,17 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun openSettings(invoke: Invoke) {
         try {
-            activity.startActivity(Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"))
+            // Without the app (Android 13 and lower) its store page is the next step.
+            val missing = HealthConnectClient.getSdkStatus(activity) ==
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
+            activity.startActivity(
+                if (missing) {
+                    Intent(Intent.ACTION_VIEW, Uri.parse(HEALTH_CONNECT_STORE_URL))
+                } else {
+                    // The action has another name since Android 14.
+                    Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
+                },
+            )
             invoke.resolve()
         } catch (e: Exception) {
             invoke.reject(e.message ?: "could not open Health Connect settings")
