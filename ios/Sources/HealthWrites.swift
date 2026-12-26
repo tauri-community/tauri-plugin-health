@@ -44,16 +44,6 @@ extension HealthMapping {
         quantityType(.distanceSwimming),
     ]
 
-    /// Types to ask write access for. Workouts store their distance as
-    /// different types, so both metrics together need all of them.
-    static func shareTypes(for metrics: [Metric]) -> Set<HKSampleType> {
-        var types = Set(metrics.flatMap(\.writeTypes))
-        if metrics.contains(.workouts) && metrics.contains(.distance) {
-            types.formUnion(workoutDistanceTypes)
-        }
-        return types
-    }
-
     /// Reads back as the same activity.
     static func hkActivity(_ activity: ActivityType) -> HKWorkoutActivityType {
         switch activity {
@@ -107,6 +97,20 @@ extension HealthQueries {
         // HealthKit can only mark manual entries.
         if method == .manual { metadata[HKMetadataKeyWasUserEntered] = true }
         return metadata
+    }
+
+    /// Types to ask write access for. Workouts store their distance as
+    /// different types, so both metrics together need all of them, also when
+    /// the app got one of the two earlier.
+    func shareTypes(for metrics: [Metric]) -> Set<HKSampleType> {
+        var types = Set(metrics.flatMap(\.writeTypes))
+        let both = [Metric.workouts, .distance]
+        if both.contains(where: metrics.contains),
+            both.allSatisfy({ metrics.contains($0) || canWrite($0) })
+        {
+            types.formUnion(HealthMapping.workoutDistanceTypes)
+        }
+        return types
     }
 
     func canWrite(_ metric: Metric) -> Bool {
@@ -331,6 +335,9 @@ extension HealthQueries {
                     })
                 let types =
                     metric == .distance ? HealthMapping.workoutDistanceTypes : metric.writeTypes
+                if types.isEmpty {
+                    throw HealthError("HealthKit cannot store \(metric.rawValue)")
+                }
                 let writable = types.filter(canWrite)
                 if writable.isEmpty {
                     throw HealthError("permission not granted: write access to \(metric.rawValue)")

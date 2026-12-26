@@ -72,7 +72,7 @@ class HealthPlugin: Plugin {
         }
         let write = args.write ?? []
         let read = Set(args.read.flatMap(\.objectTypes))
-        let share = HealthMapping.shareTypes(for: write)
+        let share = queries.shareTypes(for: write)
         if read.isEmpty && share.isEmpty {
             guard write.isEmpty else {
                 invoke.reject(
