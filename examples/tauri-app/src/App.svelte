@@ -38,12 +38,12 @@
   /** Goes up when the permissions change, so every card asks again. */
   let refresh = $state(0);
 
-  const DAY = 24 * 60 * 60 * 1000;
-
   function lastDays(days, bucket) {
     const midnight = new Date();
     midnight.setHours(0, 0, 0, 0);
-    return { start: midnight.getTime() - (days - 1) * DAY, end: Date.now(), bucket };
+    // Not a number of hours: a day has 23 or 25 of them when the clocks change.
+    midnight.setDate(midnight.getDate() - (days - 1));
+    return { start: midnight.getTime(), end: Date.now(), bucket };
   }
 
   const range = $derived.by(() => {
