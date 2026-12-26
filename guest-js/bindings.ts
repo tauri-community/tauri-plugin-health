@@ -203,6 +203,47 @@ export interface DeleteRecordsOptions {
 	records: RecordRef[];
 }
 
+export interface GetChangesOptions {
+	/** From `getSyncToken`, or the `nextToken` of the last call. */
+	token: string;
+}
+
+/** One reading inside a record. */
+export interface SeriesReading {
+	/** Epoch ms. */
+	timestamp: number;
+	value: number;
+}
+
+/**
+ * Cross-platform workout activity name. Platform exercise types without a
+ * common mapping report `other`; the platform-native value is always
+ * available in `Workout::raw_activity_type`.
+ */
+export enum ActivityType {
+	Running = "running",
+	Walking = "walking",
+	Cycling = "cycling",
+	Swimming = "swimming",
+	Strength = "strength",
+	Hiit = "hiit",
+	Yoga = "yoga",
+	Hiking = "hiking",
+	Elliptical = "elliptical",
+	Rowing = "rowing",
+	Tennis = "tennis",
+	Basketball = "basketball",
+	Soccer = "soccer",
+	Dance = "dance",
+	Pilates = "pilates",
+	Stairs = "stairs",
+	Golf = "golf",
+	Core = "core",
+	/** iOS only — HealthKit `.crossTraining` has no Health Connect analog. */
+	CrossTraining = "crossTraining",
+	Other = "other",
+}
+
 /** Android only: what sort of device made a record. */
 export enum DeviceKind {
 	Watch = "watch",
@@ -226,17 +267,6 @@ export interface HealthDevice {
 	kind?: DeviceKind;
 }
 
-/** An app or device that wrote health records. */
-export interface HealthSource {
-	/** Bundle id (iOS) or package (Android). This is what `sources` takes. */
-	id: string;
-	/**
-	 * Display name. On Android only when your app is allowed to see the
-	 * other app (package visibility).
-	 */
-	name?: string;
-}
-
 /** How a record came to be. */
 export enum RecordingMethod {
 	/** Typed in by the user. */
@@ -250,6 +280,147 @@ export enum RecordingMethod {
 	 * because HealthKit only marks manual entries.
 	 */
 	Unknown = "unknown",
+}
+
+export interface Workout {
+	start: number;
+	end: number;
+	activityType: ActivityType;
+	/**
+	 * Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
+	 * ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
+	 * needs.
+	 */
+	rawActivityType: number;
+	durationSec: number;
+	/** kcal */
+	calories?: number;
+	distanceMeters?: number;
+	/** Recording app/device name (iOS) or package (Android). */
+	source?: string;
+	/** Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android). */
+	id?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
+}
+
+export enum SleepStage {
+	Awake = "awake",
+	Light = "light",
+	Deep = "deep",
+	Rem = "rem",
+	InBed = "inBed",
+	/** Platform reported sleep without a stage. */
+	Asleep = "asleep",
+	OutOfBed = "outOfBed",
+	Unknown = "unknown",
+}
+
+export interface SleepStageSample {
+	stage: SleepStage;
+	start: number;
+	end: number;
+	/**
+	 * iOS only: HealthKit stores every stage as its own record. On Android
+	 * stages belong to the session record.
+	 */
+	id?: string;
+}
+
+/** A record as it is stored, of any metric. */
+export interface HealthRecord {
+	metric: Metric;
+	/** The same id that the query functions report. */
+	id: string;
+	/** Epoch ms. */
+	start: number;
+	/** Epoch ms. The same as `start` for a single reading. */
+	end: number;
+	/**
+	 * Everything but workouts and sleep. The average of `readings` when
+	 * there are several.
+	 */
+	value?: number;
+	unit?: HealthUnit;
+	/** `heartRateVariability` only. */
+	measure?: HrvMeasure;
+	/**
+	 * `heartRate` only. A Health Connect record holds a series of them, a
+	 * HealthKit sample a single one.
+	 */
+	readings?: SeriesReading[];
+	/**
+	 * `workouts` only. On Android without `calories` and `distanceMeters`,
+	 * `queryWorkoutDetail` has those.
+	 */
+	workout?: Workout;
+	/**
+	 * `sleep` only. A Health Connect record is a whole session, a HealthKit
+	 * sample is a single stage of one. `querySleep` puts those together.
+	 */
+	stages?: SleepStageSample[];
+	/** Recording app/device name (iOS) or package (Android). */
+	source?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
+}
+
+export interface GetChangesResponse {
+	/**
+	 * New and edited records. Store them by `id`, so that an edit replaces
+	 * what you have. A record that belongs to two of the metrics you follow
+	 * is listed for each of them.
+	 */
+	changes: HealthRecord[];
+	/**
+	 * Ids of records that are gone. Handle these after `changes`. They can
+	 * contain ids that you never saw.
+	 */
+	deletedIds: string[];
+	/**
+	 * Pass this to the next call, and store it once you have handled this
+	 * response.
+	 */
+	nextToken: string;
+	/** There is more to fetch right now, with `nextToken`. */
+	hasMore: boolean;
+	/**
+	 * Android only: the token was not used for 30 days, and Health Connect
+	 * no longer knows what changed since. `changes` is empty and
+	 * `nextToken` is a new token that starts now. Read the time range you
+	 * need again, then go on with `nextToken`.
+	 */
+	tokenExpired: boolean;
+}
+
+export interface GetSyncTokenOptions {
+	/** Any metric but `activitySummary` and `workoutRoutes`. */
+	metrics: Metric[];
+}
+
+export interface GetSyncTokenResponse {
+	/**
+	 * Marks this moment. Store it as it is, it stays valid when the app
+	 * restarts, but only on this device.
+	 */
+	token: string;
+}
+
+/** An app or device that wrote health records. */
+export interface HealthSource {
+	/** Bundle id (iOS) or package (Android). This is what `sources` takes. */
+	id: string;
+	/**
+	 * Display name. On Android only when your app is allowed to see the
+	 * other app (package visibility).
+	 */
+	name?: string;
 }
 
 export interface HeartRateSample {
@@ -401,29 +572,6 @@ export interface QueryRangeOptions {
 	end: number;
 }
 
-export enum SleepStage {
-	Awake = "awake",
-	Light = "light",
-	Deep = "deep",
-	Rem = "rem",
-	InBed = "inBed",
-	/** Platform reported sleep without a stage. */
-	Asleep = "asleep",
-	OutOfBed = "outOfBed",
-	Unknown = "unknown",
-}
-
-export interface SleepStageSample {
-	stage: SleepStage;
-	start: number;
-	end: number;
-	/**
-	 * iOS only: HealthKit stores every stage as its own record. On Android
-	 * stages belong to the session record.
-	 */
-	id?: string;
-}
-
 export interface SleepSession {
 	start: number;
 	end: number;
@@ -456,60 +604,6 @@ export interface QueryWorkoutDetailOptions {
 	 * `consentRequired`.
 	 */
 	requestRouteConsent?: boolean;
-}
-
-/**
- * Cross-platform workout activity name. Platform exercise types without a
- * common mapping report `other`; the platform-native value is always
- * available in `Workout::raw_activity_type`.
- */
-export enum ActivityType {
-	Running = "running",
-	Walking = "walking",
-	Cycling = "cycling",
-	Swimming = "swimming",
-	Strength = "strength",
-	Hiit = "hiit",
-	Yoga = "yoga",
-	Hiking = "hiking",
-	Elliptical = "elliptical",
-	Rowing = "rowing",
-	Tennis = "tennis",
-	Basketball = "basketball",
-	Soccer = "soccer",
-	Dance = "dance",
-	Pilates = "pilates",
-	Stairs = "stairs",
-	Golf = "golf",
-	Core = "core",
-	/** iOS only — HealthKit `.crossTraining` has no Health Connect analog. */
-	CrossTraining = "crossTraining",
-	Other = "other",
-}
-
-export interface Workout {
-	start: number;
-	end: number;
-	activityType: ActivityType;
-	/**
-	 * Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
-	 * ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
-	 * needs.
-	 */
-	rawActivityType: number;
-	durationSec: number;
-	/** kcal */
-	calories?: number;
-	distanceMeters?: number;
-	/** Recording app/device name (iOS) or package (Android). */
-	source?: string;
-	/** Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android). */
-	id?: string;
-	/** Stable id of the source app: bundle id (iOS) or package (Android). */
-	sourceId?: string;
-	/** The recording device, when the platform knows it. */
-	device?: HealthDevice;
-	recordingMethod?: RecordingMethod;
 }
 
 export interface QueryWorkoutsResponse {

@@ -11,6 +11,7 @@
   import SampleData from './lib/SampleData.svelte';
   import SleepTimeline from './lib/SleepTimeline.svelte';
   import StepsBySource from './lib/StepsBySource.svelte';
+  import SyncCard from './lib/SyncCard.svelte';
   import WorkoutsList from './lib/WorkoutsList.svelte';
 
   const ALL_METRICS = [
@@ -148,5 +149,6 @@
     {/if}
     <SleepTimeline {range} />
     <WorkoutsList {range} />
+    <SyncCard />
   {/if}
 </main>

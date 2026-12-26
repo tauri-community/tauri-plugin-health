@@ -11,6 +11,8 @@ permissions = [
   "allow-check-permissions",
   "allow-open-settings",
   "allow-list-sources",
+  "allow-get-sync-token",
+  "allow-get-changes",
   "allow-query-aggregated",
   "allow-query-sleep",
   "allow-query-workouts",

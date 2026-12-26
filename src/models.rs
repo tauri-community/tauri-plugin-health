@@ -1001,6 +1001,136 @@ pub struct DeleteRecordsOptions {
     pub records: Vec<RecordRef>,
 }
 
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSyncTokenOptions {
+    /// Any metric but `activitySummary` and `workoutRoutes`.
+    pub metrics: Vec<Metric>,
+}
+
+impl GetSyncTokenOptions {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        check_recorded(&self.metrics)
+    }
+}
+
+/// Metrics that exist as records of their own, so that their changes can be
+/// followed.
+fn check_recorded(metrics: &[Metric]) -> crate::Result<()> {
+    if metrics.is_empty() {
+        return Err(crate::Error::InvalidArgs("no metrics in request".into()));
+    }
+    match metrics
+        .iter()
+        .find(|metric| matches!(metric, Metric::ActivitySummary | Metric::WorkoutRoutes))
+    {
+        Some(metric) => Err(crate::Error::InvalidArgs(format!(
+            "changes of {metric:?} cannot be followed"
+        ))),
+        None => Ok(()),
+    }
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSyncTokenResponse {
+    /// Marks this moment. Store it as it is, it stays valid when the app
+    /// restarts, but only on this device.
+    pub token: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetChangesOptions {
+    /// From `getSyncToken`, or the `nextToken` of the last call.
+    pub token: String,
+}
+
+/// One reading inside a record.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesReading {
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub timestamp: i64,
+    pub value: f64,
+}
+
+/// A record as it is stored, of any metric.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthRecord {
+    pub metric: Metric,
+    /// The same id that the query functions report.
+    pub id: String,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch ms. The same as `start` for a single reading.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Everything but workouts and sleep. The average of `readings` when
+    /// there are several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<HealthUnit>,
+    /// `heartRateVariability` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<HrvMeasure>,
+    /// `heartRate` only. A Health Connect record holds a series of them, a
+    /// HealthKit sample a single one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readings: Option<Vec<SeriesReading>>,
+    /// `workouts` only. On Android without `calories` and `distanceMeters`,
+    /// `queryWorkoutDetail` has those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workout: Option<Workout>,
+    /// `sleep` only. A Health Connect record is a whole session, a HealthKit
+    /// sample is a single stage of one. `querySleep` puts those together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stages: Option<Vec<SleepStageSample>>,
+    /// Recording app/device name (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Stable id of the source app: bundle id (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// The recording device, when the platform knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetChangesResponse {
+    /// New and edited records. Store them by `id`, so that an edit replaces
+    /// what you have. A record that belongs to two of the metrics you follow
+    /// is listed for each of them.
+    pub changes: Vec<HealthRecord>,
+    /// Ids of records that are gone. Handle these after `changes`. They can
+    /// contain ids that you never saw.
+    pub deleted_ids: Vec<String>,
+    /// Pass this to the next call, and store it once you have handled this
+    /// response.
+    pub next_token: String,
+    /// There is more to fetch right now, with `nextToken`.
+    pub has_more: bool,
+    /// Android only: the token was not used for 30 days, and Health Connect
+    /// no longer knows what changed since. `changes` is empty and
+    /// `nextToken` is a new token that starts now. Read the time range you
+    /// need again, then go on with `nextToken`.
+    pub token_expired: bool,
+}
+
 /// Checks shared by both platforms, run before the native bridge. HealthKit
 /// ends the app when it is handed a sample that makes no sense.
 #[cfg_attr(not(feature = "write-all"), allow(dead_code))]
@@ -1202,7 +1332,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod permission_tests {
+mod request_tests {
     use super::*;
 
     #[test]
@@ -1229,6 +1359,20 @@ mod permission_tests {
         ] {
             assert!(metric.check_writable().is_err(), "{metric:?}");
         }
+    }
+
+    #[test]
+    fn only_records_can_be_followed() {
+        let check = |metrics: &[Metric]| {
+            GetSyncTokenOptions {
+                metrics: metrics.to_vec(),
+            }
+            .validate()
+        };
+        assert!(check(&[Metric::Steps, Metric::Sleep, Metric::Workouts]).is_ok());
+        assert!(check(&[]).is_err());
+        assert!(check(&[Metric::Steps, Metric::ActivitySummary]).is_err());
+        assert!(check(&[Metric::WorkoutRoutes]).is_err());
     }
 
     #[cfg(not(feature = "write-steps"))]

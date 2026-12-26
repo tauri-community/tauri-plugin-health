@@ -225,6 +225,16 @@ class HealthPlugin: Plugin {
         }
     }
 
+    @objc public func getSyncToken(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(GetSyncTokenOptions.self)
+        queries.syncToken(args.metrics, completion: finish(invoke))
+    }
+
+    @objc public func getChanges(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(GetChangesOptions.self)
+        queries.changes(since: args.token, completion: finish(invoke))
+    }
+
     @objc public func openSettings(_ invoke: Invoke) {
         DispatchQueue.main.async {
             if let url = URL(string: "x-apple-health://") {

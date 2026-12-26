@@ -250,6 +250,49 @@ This needs the `activity-summary` Cargo feature and `'activitySummary'` in
 `requestPermissions`. Health Connect has no rings, so the command rejects on
 Android.
 
+### Only what changed
+
+To keep a copy of the data up to date, ask for changes instead of reading the
+same range over and over:
+
+```ts
+import { getSyncToken, getChanges } from '@sosweetham/tauri-plugin-health-api';
+
+// Once. Get the token first, then read the range you want to start with.
+let { token } = await getSyncToken({ metrics: ['steps', 'sleep', 'workouts'] });
+
+// Every time after that:
+let page;
+do {
+  page = await getChanges(token);
+  if (page.tokenExpired) await readEverythingAgain();
+  await saveById(page.changes);
+  await removeById(page.deletedIds);
+  token = page.nextToken;
+  await storeToken(token);
+} while (page.hasMore);
+```
+
+The token is a string (up to about 12 kB on iOS). It works after a restart, on
+the device it came from. Every change is a full record with its `metric`, `id`,
+times and source, plus a `value`, a `workout` or sleep `stages`. An edited
+record arrives with the `id` it already had.
+
+- `tokenExpired` happens on Android when a token was not used for 30 days.
+  `nextToken` is then a fresh one that starts now, so read your range again and
+  carry on. A token that Health Connect does not recognise counts as expired.
+- Android leaves out new records about a time that your app may not read yet,
+  see the history window [below](#platform-contract--read-these).
+- iOS cleans up its list of deleted records after a while. If an app was not
+  opened for a long time, read the range again now and then.
+- On iOS a sleep change is one stage, because that is what HealthKit stores.
+  `querySleep` puts the night together.
+- On Android a workout in `changes` has no calories and distance. They are
+  records of their own, and `queryWorkoutDetail` adds them up.
+- With `totalCalories` on iOS you get the active and the basal records, which
+  are parts of the total. `activitySummary` and `workoutRoutes` have no
+  changes.
+
 ### Writing
 
 Writing is off until you turn it on. An app that only reads needs no write
@@ -413,7 +456,8 @@ variant in `models.rs` surfaces as a compile error in the Kotlin/Swift
 
 `examples/tauri-app` — Svelte 5 demo with availability banner, permission
 flow, a button that writes a month of sample data, Today/7d/30d presets, bar
-charts per metric, a sleep-stage timeline, and a workouts list.
+charts per metric, a sleep-stage timeline, a workouts list, and a list of what
+changed since the last look.
 
 ```bash
 cd examples/tauri-app

@@ -9,6 +9,8 @@ fn main() {
         "check_permissions",
         "open_settings",
         "list_sources",
+        "get_sync_token",
+        "get_changes",
     ];
 
     #[cfg(feature = "aggregated")]
@@ -37,6 +39,8 @@ fn main() {
         "allow-check-permissions",
         "allow-open-settings",
         "allow-list-sources",
+        "allow-get-sync-token",
+        "allow-get-changes",
     ];
 
     #[cfg(feature = "aggregated")]

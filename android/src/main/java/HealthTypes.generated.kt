@@ -231,6 +231,68 @@ data class DeleteRecordsOptions (
 	val records: List<RecordRef>
 )
 
+@Serializable
+data class GetChangesOptions (
+	/// From `getSyncToken`, or the `nextToken` of the last call.
+	val token: String
+)
+
+/// One reading inside a record.
+@Serializable
+data class SeriesReading (
+	/// Epoch ms.
+	val timestamp: Long,
+	val value: Double
+)
+
+/// Cross-platform workout activity name. Platform exercise types without a
+/// common mapping report `other`; the platform-native value is always
+/// available in `Workout::raw_activity_type`.
+@Serializable
+enum class ActivityType(val string: String) {
+	@SerialName("running")
+	Running("running"),
+	@SerialName("walking")
+	Walking("walking"),
+	@SerialName("cycling")
+	Cycling("cycling"),
+	@SerialName("swimming")
+	Swimming("swimming"),
+	@SerialName("strength")
+	Strength("strength"),
+	@SerialName("hiit")
+	Hiit("hiit"),
+	@SerialName("yoga")
+	Yoga("yoga"),
+	@SerialName("hiking")
+	Hiking("hiking"),
+	@SerialName("elliptical")
+	Elliptical("elliptical"),
+	@SerialName("rowing")
+	Rowing("rowing"),
+	@SerialName("tennis")
+	Tennis("tennis"),
+	@SerialName("basketball")
+	Basketball("basketball"),
+	@SerialName("soccer")
+	Soccer("soccer"),
+	@SerialName("dance")
+	Dance("dance"),
+	@SerialName("pilates")
+	Pilates("pilates"),
+	@SerialName("stairs")
+	Stairs("stairs"),
+	@SerialName("golf")
+	Golf("golf"),
+	@SerialName("core")
+	Core("core"),
+	/// iOS only — HealthKit `.crossTraining` has no Health Connect analog.
+	@SerialName("crossTraining")
+	CrossTraining("crossTraining"),
+	@SerialName("other")
+	Other("other"),
+}
+
 /// Android only: what sort of device made a record.
 @Serializable
 enum class DeviceKind(val string: String) {
@@ -265,16 +327,6 @@ data class HealthDevice (
 	val kind: DeviceKind? = null
 )
 
-/// An app or device that wrote health records.
-@Serializable
-data class HealthSource (
-	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
-	val id: String,
-	/// Display name. On Android only when your app is allowed to see the
-	/// other app (package visibility).
-	val name: String? = null
-)
-
 /// How a record came to be.
 @Serializable
 enum class RecordingMethod(val string: String) {
@@ -292,6 +344,139 @@ enum class RecordingMethod(val string: String) {
 	@SerialName("unknown")
 	Unknown("unknown"),
 }
+
+@Serializable
+data class Workout (
+	val start: Long,
+	val end: Long,
+	val activityType: ActivityType,
+	/// Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
+	/// ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
+	/// needs.
+	val rawActivityType: Long,
+	val durationSec: Double,
+	/// kcal
+	val calories: Double? = null,
+	val distanceMeters: Double? = null,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+@Serializable
+enum class SleepStage(val string: String) {
+	@SerialName("awake")
+	Awake("awake"),
+	@SerialName("light")
+	Light("light"),
+	@SerialName("deep")
+	Deep("deep"),
+	@SerialName("rem")
+	Rem("rem"),
+	@SerialName("inBed")
+	InBed("inBed"),
+	/// Platform reported sleep without a stage.
+	@SerialName("asleep")
+	Asleep("asleep"),
+	@SerialName("outOfBed")
+	OutOfBed("outOfBed"),
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+@Serializable
+data class SleepStageSample (
+	val stage: SleepStage,
+	val start: Long,
+	val end: Long,
+	/// iOS only: HealthKit stores every stage as its own record. On Android
+	/// stages belong to the session record.
+	val id: String? = null
+)
+
+/// A record as it is stored, of any metric.
+@Serializable
+data class HealthRecord (
+	val metric: Metric,
+	/// The same id that the query functions report.
+	val id: String,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. The same as `start` for a single reading.
+	val end: Long,
+	/// Everything but workouts and sleep. The average of `readings` when
+	/// there are several.
+	val value: Double? = null,
+	val unit: HealthUnit? = null,
+	/// `heartRateVariability` only.
+	val measure: HrvMeasure? = null,
+	/// `heartRate` only. A Health Connect record holds a series of them, a
+	/// HealthKit sample a single one.
+	val readings: List<SeriesReading>? = null,
+	/// `workouts` only. On Android without `calories` and `distanceMeters`,
+	/// `queryWorkoutDetail` has those.
+	val workout: Workout? = null,
+	/// `sleep` only. A Health Connect record is a whole session, a HealthKit
+	/// sample is a single stage of one. `querySleep` puts those together.
+	val stages: List<SleepStageSample>? = null,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+@Serializable
+data class GetChangesResponse (
+	/// New and edited records. Store them by `id`, so that an edit replaces
+	/// what you have. A record that belongs to two of the metrics you follow
+	/// is listed for each of them.
+	val changes: List<HealthRecord>,
+	/// Ids of records that are gone. Handle these after `changes`. They can
+	/// contain ids that you never saw.
+	val deletedIds: List<String>,
+	/// Pass this to the next call, and store it once you have handled this
+	/// response.
+	val nextToken: String,
+	/// There is more to fetch right now, with `nextToken`.
+	val hasMore: Boolean,
+	/// Android only: the token was not used for 30 days, and Health Connect
+	/// no longer knows what changed since. `changes` is empty and
+	/// `nextToken` is a new token that starts now. Read the time range you
+	/// need again, then go on with `nextToken`.
+	val tokenExpired: Boolean
+)
+
+@Serializable
+data class GetSyncTokenOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
+)
+
+@Serializable
+data class GetSyncTokenResponse (
+	/// Marks this moment. Store it as it is, it stays valid when the app
+	/// restarts, but only on this device.
+	val token: String
+)
+
+/// An app or device that wrote health records.
+@Serializable
+data class HealthSource (
+	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
+	val id: String,
+	/// Display name. On Android only when your app is allowed to see the
+	/// other app (package visibility).
+	val name: String? = null
+)
 
 @Serializable
 data class HeartRateSample (
@@ -437,37 +622,6 @@ data class QueryRangeOptions (
 )
 
 @Serializable
-enum class SleepStage(val string: String) {
-	@SerialName("awake")
-	Awake("awake"),
-	@SerialName("light")
-	Light("light"),
-	@SerialName("deep")
-	Deep("deep"),
-	@SerialName("rem")
-	Rem("rem"),
-	@SerialName("inBed")
-	InBed("inBed"),
-	/// Platform reported sleep without a stage.
-	@SerialName("asleep")
-	Asleep("asleep"),
-	@SerialName("outOfBed")
-	OutOfBed("outOfBed"),
-	@SerialName("unknown")
-	Unknown("unknown"),
-}
-
-@Serializable
-data class SleepStageSample (
-	val stage: SleepStage,
-	val start: Long,
-	val end: Long,
-	/// iOS only: HealthKit stores every stage as its own record. On Android
-	/// stages belong to the session record.
-	val id: String? = null
-)
-
-@Serializable
 data class SleepSession (
 	val start: Long,
 	val end: Long,
@@ -498,78 +652,6 @@ data class QueryWorkoutDetailOptions (
 	/// Connect's screen that asks for it. Without this, `routeStatus` is
 	/// `consentRequired`.
 	val requestRouteConsent: Boolean? = null
-)
-
-/// Cross-platform workout activity name. Platform exercise types without a
-/// common mapping report `other`; the platform-native value is always
-/// available in `Workout::raw_activity_type`.
-@Serializable
-enum class ActivityType(val string: String) {
-	@SerialName("running")
-	Running("running"),
-	@SerialName("walking")
-	Walking("walking"),
-	@SerialName("cycling")
-	Cycling("cycling"),
-	@SerialName("swimming")
-	Swimming("swimming"),
-	@SerialName("strength")
-	Strength("strength"),
-	@SerialName("hiit")
-	Hiit("hiit"),
-	@SerialName("yoga")
-	Yoga("yoga"),
-	@SerialName("hiking")
-	Hiking("hiking"),
-	@SerialName("elliptical")
-	Elliptical("elliptical"),
-	@SerialName("rowing")
-	Rowing("rowing"),
-	@SerialName("tennis")
-	Tennis("tennis"),
-	@SerialName("basketball")
-	Basketball("basketball"),
-	@SerialName("soccer")
-	Soccer("soccer"),
-	@SerialName("dance")
-	Dance("dance"),
-	@SerialName("pilates")
-	Pilates("pilates"),
-	@SerialName("stairs")
-	Stairs("stairs"),
-	@SerialName("golf")
-	Golf("golf"),
-	@SerialName("core")
-	Core("core"),
-	/// iOS only — HealthKit `.crossTraining` has no Health Connect analog.
-	@SerialName("crossTraining")
-	CrossTraining("crossTraining"),
-	@SerialName("other")
-	Other("other"),
-}
-
-@Serializable
-data class Workout (
-	val start: Long,
-	val end: Long,
-	val activityType: ActivityType,
-	/// Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
-	/// ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
-	/// needs.
-	val rawActivityType: Long,
-	val durationSec: Double,
-	/// kcal
-	val calories: Double? = null,
-	val distanceMeters: Double? = null,
-	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null,
-	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
-	val id: String? = null,
-	/// Stable id of the source app: bundle id (iOS) or package (Android).
-	val sourceId: String? = null,
-	/// The recording device, when the platform knows it.
-	val device: HealthDevice? = null,
-	val recordingMethod: RecordingMethod? = null
 )
 
 @Serializable

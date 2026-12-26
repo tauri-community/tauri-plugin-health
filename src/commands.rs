@@ -117,6 +117,22 @@ pub(crate) async fn delete_records<R: Runtime>(
 }
 
 #[command]
+pub(crate) async fn get_sync_token<R: Runtime>(
+    app: AppHandle<R>,
+    options: GetSyncTokenOptions,
+) -> Result<GetSyncTokenResponse> {
+    app.health().get_sync_token(options)
+}
+
+#[command]
+pub(crate) async fn get_changes<R: Runtime>(
+    app: AppHandle<R>,
+    options: GetChangesOptions,
+) -> Result<GetChangesResponse> {
+    app.health().get_changes(options)
+}
+
+#[command]
 pub(crate) async fn list_sources<R: Runtime>(
     app: AppHandle<R>,
     options: ListSourcesOptions,

@@ -28,7 +28,7 @@ final class HealthQueries {
 
     // MARK: record metadata
 
-    private static func device(of sample: HKSample) -> HealthDevice? {
+    static func device(of sample: HKSample) -> HealthDevice? {
         guard let device = sample.device else { return nil }
         if device.name == nil && device.manufacturer == nil && device.model == nil { return nil }
         return HealthDevice(
@@ -37,7 +37,7 @@ final class HealthQueries {
 
     /// HealthKit only marks manual entries; it does not say how the rest
     /// was recorded.
-    private static func recordingMethod(of sample: HKSample) -> RecordingMethod {
+    static func recordingMethod(of sample: HKSample) -> RecordingMethod {
         (sample.metadata?[HKMetadataKeyWasUserEntered] as? Bool) == true ? .manual : .unknown
     }
 
@@ -446,13 +446,15 @@ final class HealthQueries {
             sourceId: first.sourceRevision.source.bundleIdentifier,
             device: device(of: first),
             recordingMethod: recordingMethod(of: first),
-            stages: samples.map {
-                SleepStageSample(
-                    stage: HealthMapping.sleepStage(fromRawValue: $0.value),
-                    start: ms($0.startDate),
-                    end: ms($0.endDate),
-                    id: $0.uuid.uuidString)
-            })
+            stages: samples.map(stage(from:)))
+    }
+
+    static func stage(from sample: HKCategorySample) -> SleepStageSample {
+        SleepStageSample(
+            stage: HealthMapping.sleepStage(fromRawValue: sample.value),
+            start: ms(sample.startDate),
+            end: ms(sample.endDate),
+            id: sample.uuid.uuidString)
     }
 
     // MARK: workouts

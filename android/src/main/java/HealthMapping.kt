@@ -28,6 +28,7 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import java.time.Duration
 import kotlin.reflect.KClass
 
 object HealthMapping {
@@ -181,6 +182,37 @@ object HealthMapping {
         ActivityType.CrossTraining, ActivityType.Other ->
             ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
     }
+
+    fun sleepSession(record: SleepSessionRecord) = SleepSession(
+        start = record.startTime.toEpochMilli(),
+        end = record.endTime.toEpochMilli(),
+        source = record.metadata.dataOrigin.packageName,
+        id = record.metadata.id,
+        sourceId = record.metadata.dataOrigin.packageName,
+        device = device(record.metadata.device),
+        recordingMethod = recordingMethod(record.metadata.recordingMethod),
+        stages = record.stages.map { stage ->
+            SleepStageSample(
+                stage = sleepStage(stage.stage),
+                start = stage.startTime.toEpochMilli(),
+                end = stage.endTime.toEpochMilli(),
+            )
+        },
+    )
+
+    /** Without calories and distance, which Health Connect stores apart. */
+    fun workout(record: ExerciseSessionRecord) = Workout(
+        start = record.startTime.toEpochMilli(),
+        end = record.endTime.toEpochMilli(),
+        activityType = exerciseType(record.exerciseType),
+        rawActivityType = record.exerciseType.toLong(),
+        durationSec = Duration.between(record.startTime, record.endTime).seconds.toDouble(),
+        source = record.metadata.dataOrigin.packageName,
+        id = record.metadata.id,
+        sourceId = record.metadata.dataOrigin.packageName,
+        device = device(record.metadata.device),
+        recordingMethod = recordingMethod(record.metadata.recordingMethod),
+    )
 
     fun laps(laps: List<ExerciseLap>): List<WorkoutLap> = laps.map {
         WorkoutLap(

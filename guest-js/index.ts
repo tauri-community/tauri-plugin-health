@@ -3,6 +3,8 @@ import type {
   ActivityType,
   Availability,
   Bucket,
+  GetChangesResponse,
+  GetSyncTokenResponse,
   HrvMeasure,
   ListSourcesResponse,
   Metric,
@@ -30,6 +32,12 @@ export type AggregatableMetric = Exclude<
   | Metric.Sleep
   | Metric.ActivitySummary
   | Metric.WorkoutRoutes
+>;
+
+/** Metrics whose changes can be followed, see {@link getSyncToken}. */
+export type RecordedMetric = Exclude<
+  Metric,
+  Metric.ActivitySummary | Metric.WorkoutRoutes
 >;
 
 /** Metrics an app can write, see {@link requestPermissions}. */
@@ -191,6 +199,29 @@ export async function queryActivitySummary(options: {
   end: number;
 }): Promise<QueryActivitySummaryResponse> {
   return await invoke('plugin:health|query_activity_summary', { options });
+}
+
+/**
+ * A token that marks this moment, for {@link getChanges}. It is a string that
+ * you can store: it survives an app restart, but belongs to this device.
+ *
+ * To start following a user's data, get the token first and then read the
+ * range you need, so that nothing falls in between.
+ */
+export async function getSyncToken(options: {
+  metrics: Like<RecordedMetric>[];
+}): Promise<GetSyncTokenResponse> {
+  return await invoke('plugin:health|get_sync_token', { options });
+}
+
+/**
+ * Everything that was added, edited or deleted since the token. Call it again
+ * with `nextToken` while `hasMore` is true, and keep the last `nextToken` for
+ * the next time. See {@link GetChangesResponse.tokenExpired} for tokens that
+ * were left unused for 30 days on Android.
+ */
+export async function getChanges(token: string): Promise<GetChangesResponse> {
+  return await invoke('plugin:health|get_changes', { options: { token } });
 }
 
 /**

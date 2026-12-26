@@ -18,6 +18,8 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.changes.DeletionChange
+import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.records.ExerciseRouteResult
@@ -39,6 +41,7 @@ import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import app.tauri.annotation.ActivityCallback
@@ -558,24 +561,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     healthClient, SleepSessionRecord::class,
                     rangeOf(args.start, args.end), args.originFilter(),
                 ) { record ->
-                    sessions.add(
-                        SleepSession(
-                            start = record.startTime.toEpochMilli(),
-                            end = record.endTime.toEpochMilli(),
-                            source = record.metadata.dataOrigin.packageName,
-                            id = record.metadata.id,
-                            sourceId = record.metadata.dataOrigin.packageName,
-                            device = HealthMapping.device(record.metadata.device),
-                            recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
-                            stages = record.stages.map { stage ->
-                                SleepStageSample(
-                                    stage = HealthMapping.sleepStage(stage.stage),
-                                    start = stage.startTime.toEpochMilli(),
-                                    end = stage.endTime.toEpochMilli(),
-                                )
-                            },
-                        ),
-                    )
+                    sessions.add(HealthMapping.sleepSession(record))
                 }
                 invoke.resolveWire(QuerySleepResponse(sessions))
             } catch (e: SecurityException) {
@@ -611,19 +597,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     )
                     for (record in response.records) {
                         if (workouts.size >= maxSessions) break@outer
-                        var workout = Workout(
-                            start = record.startTime.toEpochMilli(),
-                            end = record.endTime.toEpochMilli(),
-                            activityType = HealthMapping.exerciseType(record.exerciseType),
-                            rawActivityType = record.exerciseType.toLong(),
-                            durationSec = Duration.between(record.startTime, record.endTime)
-                                .seconds.toDouble(),
-                            source = record.metadata.dataOrigin.packageName,
-                            id = record.metadata.id,
-                            sourceId = record.metadata.dataOrigin.packageName,
-                            device = HealthMapping.device(record.metadata.device),
-                            recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
-                        )
+                        var workout = HealthMapping.workout(record)
                         try {
                             val aggregate = healthClient.aggregate(
                                 AggregateRequest(
@@ -837,16 +811,68 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private suspend fun requireWrite(healthClient: HealthConnectClient, metrics: List<Metric>) =
+        require(healthClient, metrics, "write", HealthMapping::writePermission)
+
+    private suspend fun requireRead(healthClient: HealthConnectClient, metrics: List<Metric>) =
+        require(healthClient, metrics, "read", HealthMapping::readPermission)
+
     /** Names the metrics that are missing, which Health Connect does not. */
-    private suspend fun requireWrite(healthClient: HealthConnectClient, metrics: List<Metric>) {
+    private suspend fun require(
+        healthClient: HealthConnectClient,
+        metrics: List<Metric>,
+        access: String,
+        permission: (Metric) -> String?,
+    ) {
         metrics.distinct().firstOrNull { !isSupported(it) }?.let {
             throw IllegalArgumentException(unsupported(it))
         }
         val granted = healthClient.permissionController.getGrantedPermissions()
-        val missing = metrics.distinct().filter { HealthMapping.writePermission(it) !in granted }
+        val missing = metrics.distinct().filter { permission(it) !in granted }
         if (missing.isNotEmpty()) {
-            throw SecurityException("write access to ${missing.joinToString { it.string }}")
+            throw SecurityException("$access access to ${missing.joinToString { it.string }}")
         }
+    }
+
+    @Command
+    fun getSyncToken(invoke: Invoke) = withClient(invoke, "getSyncToken") {
+        val args = WireJson.parse<GetSyncTokenOptions>(invoke.getRawArgs())
+        requireRead(it, args.metrics)
+        GetSyncTokenResponse(newToken(it, args.metrics))
+    }
+
+    private suspend fun newToken(
+        healthClient: HealthConnectClient,
+        metrics: List<Metric>,
+    ): String {
+        val types = metrics.mapNotNull { HealthMapping.recordType(it) }.toSet()
+        val token = healthClient.getChangesToken(ChangesTokenRequest(types, emptySet()))
+        return SyncToken(metrics, token).encode()
+    }
+
+    @Command
+    fun getChanges(invoke: Invoke) = withClient(invoke, "getChanges") { healthClient ->
+        val args = WireJson.parse<GetChangesOptions>(invoke.getRawArgs())
+        val state = SyncToken.decode(args.token)
+        requireRead(healthClient, state.metrics)
+        val response = healthClient.getChanges(state.token)
+        if (response.changesTokenExpired) {
+            return@withClient GetChangesResponse(
+                changes = emptyList(),
+                deletedIds = emptyList(),
+                nextToken = newToken(healthClient, state.metrics),
+                hasMore = false,
+                tokenExpired = true,
+            )
+        }
+        GetChangesResponse(
+            changes = response.changes.filterIsInstance<UpsertionChange>()
+                .flatMap { HealthRecords.of(it.record, state.metrics) },
+            deletedIds = response.changes.filterIsInstance<DeletionChange>().map { it.recordId },
+            nextToken = SyncToken(state.metrics, response.nextChangesToken).encode(),
+            hasMore = response.hasMore,
+            tokenExpired = false,
+        )
     }
 
     @Command

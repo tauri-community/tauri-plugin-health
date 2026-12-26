@@ -147,6 +147,22 @@ impl<R: Runtime> Health<R> {
             .map_err(Into::into)
     }
 
+    pub fn get_sync_token(
+        &self,
+        options: GetSyncTokenOptions,
+    ) -> crate::Result<GetSyncTokenResponse> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("getSyncToken", options)
+            .map_err(Into::into)
+    }
+
+    pub fn get_changes(&self, options: GetChangesOptions) -> crate::Result<GetChangesResponse> {
+        self.0
+            .run_mobile_plugin("getChanges", options)
+            .map_err(Into::into)
+    }
+
     pub fn list_sources(&self, options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
         self.0
             .run_mobile_plugin("listSources", options)

@@ -106,6 +106,18 @@ impl<R: Runtime> Health<R> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
 
+    pub fn get_sync_token(
+        &self,
+        options: GetSyncTokenOptions,
+    ) -> crate::Result<GetSyncTokenResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn get_changes(&self, _options: GetChangesOptions) -> crate::Result<GetChangesResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
     pub fn list_sources(&self, _options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
