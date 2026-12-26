@@ -197,6 +197,55 @@ pub struct QueryRangeOptions {
     pub end: i64,
 }
 
+/// How a record came to be.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordingMethod {
+    /// Typed in by the user.
+    Manual,
+    /// Android only: recorded passively by a device or app.
+    Automatic,
+    /// Android only: recorded while the user had a session running.
+    ActivelyRecorded,
+    /// Not stated. On iOS this is every record the user did not type in,
+    /// because HealthKit only marks manual entries.
+    Unknown,
+}
+
+/// Android only: what sort of device made a record.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceKind {
+    Watch,
+    Phone,
+    Scale,
+    Ring,
+    HeadMounted,
+    FitnessBand,
+    ChestStrap,
+    SmartDisplay,
+    Unknown,
+}
+
+/// The device that made a record, as far as the platform knows it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthDevice {
+    /// iOS only, e.g. "Apple Watch".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Android only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DeviceKind>,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -221,6 +270,10 @@ pub struct SleepStageSample {
     pub start: i64,
     #[typeshare(serialized_as = "I54")]
     pub end: i64,
+    /// iOS only: HealthKit stores every stage as its own record. On Android
+    /// stages belong to the session record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[typeshare]
@@ -234,6 +287,19 @@ pub struct SleepSession {
     /// Recording app/device name (iOS) or package (Android).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Record id. Health Connect's session id on Android. HealthKit has no
+    /// session record, so on iOS this is the id of the first stage sample,
+    /// and each stage carries its own id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Stable id of the source app: bundle id (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// The recording device, when the platform knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
     pub stages: Vec<SleepStageSample>,
 }
 
@@ -297,6 +363,17 @@ pub struct Workout {
     /// Recording app/device name (iOS) or package (Android).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Stable id of the source app: bundle id (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// The recording device, when the platform knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
 }
 
 #[typeshare]
@@ -334,6 +411,19 @@ pub struct HeartRateSample {
     /// Recording app/device name (iOS) or package (Android).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Record id. On Android one Health Connect record holds a series of
+    /// samples, so neighbouring samples can share an id: use `id` together
+    /// with `timestamp` to identify one sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Stable id of the source app: bundle id (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// The recording device, when the platform knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
 }
 
 #[typeshare]

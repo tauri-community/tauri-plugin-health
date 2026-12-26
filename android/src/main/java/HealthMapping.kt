@@ -18,6 +18,8 @@ import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.Device
+import androidx.health.connect.client.records.metadata.Metadata
 import kotlin.reflect.KClass
 
 object HealthMapping {
@@ -46,6 +48,29 @@ object HealthMapping {
         Metric.HeartRate, Metric.RestingHeartRate -> HealthUnit.Bpm
         Metric.HeartRateVariability -> HealthUnit.Ms
         Metric.Workouts, Metric.Sleep -> HealthUnit.Count
+    }
+
+    fun recordingMethod(method: Int): RecordingMethod = when (method) {
+        Metadata.RECORDING_METHOD_MANUAL_ENTRY -> RecordingMethod.Manual
+        Metadata.RECORDING_METHOD_AUTOMATICALLY_RECORDED -> RecordingMethod.Automatic
+        Metadata.RECORDING_METHOD_ACTIVELY_RECORDED -> RecordingMethod.ActivelyRecorded
+        else -> RecordingMethod.Unknown
+    }
+
+    private fun deviceKind(type: Int): DeviceKind = when (type) {
+        Device.TYPE_WATCH -> DeviceKind.Watch
+        Device.TYPE_PHONE -> DeviceKind.Phone
+        Device.TYPE_SCALE -> DeviceKind.Scale
+        Device.TYPE_RING -> DeviceKind.Ring
+        Device.TYPE_HEAD_MOUNTED -> DeviceKind.HeadMounted
+        Device.TYPE_FITNESS_BAND -> DeviceKind.FitnessBand
+        Device.TYPE_CHEST_STRAP -> DeviceKind.ChestStrap
+        Device.TYPE_SMART_DISPLAY -> DeviceKind.SmartDisplay
+        else -> DeviceKind.Unknown
+    }
+
+    fun device(device: Device?): HealthDevice? = device?.let {
+        HealthDevice(manufacturer = it.manufacturer, model = it.model, kind = deviceKind(it.type))
     }
 
     fun sleepStage(stage: Int): SleepStage = when (stage) {

@@ -88,12 +88,73 @@ data class Availability (
 	val reason: AvailabilityReason? = null
 )
 
+/// Android only: what sort of device made a record.
+@Serializable
+enum class DeviceKind(val string: String) {
+	@SerialName("watch")
+	Watch("watch"),
+	@SerialName("phone")
+	Phone("phone"),
+	@SerialName("scale")
+	Scale("scale"),
+	@SerialName("ring")
+	Ring("ring"),
+	@SerialName("headMounted")
+	HeadMounted("headMounted"),
+	@SerialName("fitnessBand")
+	FitnessBand("fitnessBand"),
+	@SerialName("chestStrap")
+	ChestStrap("chestStrap"),
+	@SerialName("smartDisplay")
+	SmartDisplay("smartDisplay"),
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+/// The device that made a record, as far as the platform knows it.
+@Serializable
+data class HealthDevice (
+	/// iOS only, e.g. "Apple Watch".
+	val name: String? = null,
+	val manufacturer: String? = null,
+	val model: String? = null,
+	/// Android only.
+	val kind: DeviceKind? = null
+)
+
+/// How a record came to be.
+@Serializable
+enum class RecordingMethod(val string: String) {
+	/// Typed in by the user.
+	@SerialName("manual")
+	Manual("manual"),
+	/// Android only: recorded passively by a device or app.
+	@SerialName("automatic")
+	Automatic("automatic"),
+	/// Android only: recorded while the user had a session running.
+	@SerialName("activelyRecorded")
+	ActivelyRecorded("activelyRecorded"),
+	/// Not stated. On iOS this is every record the user did not type in,
+	/// because HealthKit only marks manual entries.
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
 @Serializable
 data class HeartRateSample (
 	val timestamp: Long,
 	val bpm: Double,
 	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null
+	val source: String? = null,
+	/// Record id. On Android one Health Connect record holds a series of
+	/// samples, so neighbouring samples can share an id: use `id` together
+	/// with `timestamp` to identify one sample.
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
 )
 
 /// A readable health metric.
@@ -215,7 +276,10 @@ enum class SleepStage(val string: String) {
 data class SleepStageSample (
 	val stage: SleepStage,
 	val start: Long,
-	val end: Long
+	val end: Long,
+	/// iOS only: HealthKit stores every stage as its own record. On Android
+	/// stages belong to the session record.
+	val id: String? = null
 )
 
 @Serializable
@@ -224,6 +288,15 @@ data class SleepSession (
 	val end: Long,
 	/// Recording app/device name (iOS) or package (Android).
 	val source: String? = null,
+	/// Record id. Health Connect's session id on Android. HealthKit has no
+	/// session record, so on iOS this is the id of the first stage sample,
+	/// and each stage carries its own id.
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null,
 	val stages: List<SleepStageSample>
 )
 
@@ -294,7 +367,14 @@ data class Workout (
 	val calories: Double? = null,
 	val distanceMeters: Double? = null,
 	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null
+	val source: String? = null,
+	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
 )
 
 @Serializable

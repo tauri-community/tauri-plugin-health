@@ -67,11 +67,60 @@ export interface Availability {
 	reason?: AvailabilityReason;
 }
 
+/** Android only: what sort of device made a record. */
+export enum DeviceKind {
+	Watch = "watch",
+	Phone = "phone",
+	Scale = "scale",
+	Ring = "ring",
+	HeadMounted = "headMounted",
+	FitnessBand = "fitnessBand",
+	ChestStrap = "chestStrap",
+	SmartDisplay = "smartDisplay",
+	Unknown = "unknown",
+}
+
+/** The device that made a record, as far as the platform knows it. */
+export interface HealthDevice {
+	/** iOS only, e.g. "Apple Watch". */
+	name?: string;
+	manufacturer?: string;
+	model?: string;
+	/** Android only. */
+	kind?: DeviceKind;
+}
+
+/** How a record came to be. */
+export enum RecordingMethod {
+	/** Typed in by the user. */
+	Manual = "manual",
+	/** Android only: recorded passively by a device or app. */
+	Automatic = "automatic",
+	/** Android only: recorded while the user had a session running. */
+	ActivelyRecorded = "activelyRecorded",
+	/**
+	 * Not stated. On iOS this is every record the user did not type in,
+	 * because HealthKit only marks manual entries.
+	 */
+	Unknown = "unknown",
+}
+
 export interface HeartRateSample {
 	timestamp: number;
 	bpm: number;
 	/** Recording app/device name (iOS) or package (Android). */
 	source?: string;
+	/**
+	 * Record id. On Android one Health Connect record holds a series of
+	 * samples, so neighbouring samples can share an id: use `id` together
+	 * with `timestamp` to identify one sample.
+	 */
+	id?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
 }
 
 /**
@@ -166,6 +215,11 @@ export interface SleepStageSample {
 	stage: SleepStage;
 	start: number;
 	end: number;
+	/**
+	 * iOS only: HealthKit stores every stage as its own record. On Android
+	 * stages belong to the session record.
+	 */
+	id?: string;
 }
 
 export interface SleepSession {
@@ -173,6 +227,17 @@ export interface SleepSession {
 	end: number;
 	/** Recording app/device name (iOS) or package (Android). */
 	source?: string;
+	/**
+	 * Record id. Health Connect's session id on Android. HealthKit has no
+	 * session record, so on iOS this is the id of the first stage sample,
+	 * and each stage carries its own id.
+	 */
+	id?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
 	stages: SleepStageSample[];
 }
 
@@ -225,6 +290,13 @@ export interface Workout {
 	distanceMeters?: number;
 	/** Recording app/device name (iOS) or package (Android). */
 	source?: string;
+	/** Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android). */
+	id?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
 }
 
 export interface QueryWorkoutsResponse {

@@ -135,6 +135,24 @@ All timestamps are **epoch milliseconds**. Units: steps `count`, distance
 `m`, calories `kcal`, heart rate / resting heart rate `bpm`, heart-rate
 variability `ms`.
 
+### Which record is this?
+
+Sleep sessions, workouts and heart-rate samples say where they came from, so
+you can drop duplicates when a watch, a phone and a third-party app all write
+the same thing:
+
+| Field | iOS | Android |
+| --- | --- | --- |
+| `id` | `HKSample.uuid` | `metadata.id` |
+| `source` | app or device name | package |
+| `sourceId` | bundle id | package |
+| `device` | `name`, `manufacturer`, `model` | `manufacturer`, `model`, `kind` |
+| `recordingMethod` | `manual` or `unknown` | `manual`, `automatic`, `activelyRecorded` or `unknown` |
+
+An iOS sleep session is put together from many samples. Its `id` is the first
+sample's, and every stage has its own. On Android a heart-rate record holds a
+series of samples, and those share one `id`.
+
 ## Platform contract — read these
 
 - **iOS cannot report read-permission grants.** HealthKit hides read

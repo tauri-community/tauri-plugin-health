@@ -49,14 +49,14 @@
   {:else if sessions.length === 0}
     <p class="muted">No sleep sessions in range.</p>
   {:else}
-    {#each sessions as session (session.start)}
+    {#each sessions as session (session.id ?? session.start)}
       <div class="sleep-session">
         <p class="muted">
           {fmtTime(session.start)} → {fmtTime(session.end)} · {hours(session)}h
           {#if session.source}· {session.source}{/if}
         </p>
         <div class="sleep-track">
-          {#each session.stages as stage (stage.start)}
+          {#each session.stages as stage (stage.id ?? stage.start)}
             <div
               class="sleep-stage"
               style:left={`${((stage.start - session.start) / (session.end - session.start)) * 100}%`}

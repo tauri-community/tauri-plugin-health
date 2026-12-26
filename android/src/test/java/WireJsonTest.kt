@@ -72,6 +72,30 @@ class WireJsonTest {
     }
 
     @Test
+    fun `record identity fields use wire names`() {
+        val json = WireJson.stringify(
+            HeartRateSample(
+                timestamp = 5L,
+                bpm = 61.0,
+                source = "com.example.band",
+                id = "a-1",
+                sourceId = "com.example.band",
+                device = HealthDevice(model = "Band 7", kind = DeviceKind.FitnessBand),
+                recordingMethod = RecordingMethod.ActivelyRecorded,
+            ),
+        )
+        assertEquals(
+            tree(
+                """{"timestamp":5,"bpm":61.0,"source":"com.example.band","id":"a-1",
+                   "sourceId":"com.example.band",
+                   "device":{"model":"Band 7","kind":"fitnessBand"},
+                   "recordingMethod":"activelyRecorded"}""",
+            ),
+            tree(json),
+        )
+    }
+
+    @Test
     fun `availability reason round-trips`() {
         val json = WireJson.stringify(
             Availability(false, HealthPlatform.Android, AvailabilityReason.ProviderUpdateRequired),

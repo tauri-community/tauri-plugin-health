@@ -41,7 +41,7 @@
   {:else if workouts.length === 0}
     <p class="muted">No workouts in range.</p>
   {:else}
-    {#each workouts as workout (workout.start)}
+    {#each workouts as workout (workout.id ?? workout.start)}
       <div class="workout">
         <strong>{workout.activityType}</strong>
         <span class="muted">
@@ -51,6 +51,10 @@
             · {(workout.distanceMeters / 1000).toFixed(2)} km
           {/if}
           {#if workout.source}· {workout.source}{/if}
+          {#if workout.device?.model ?? workout.device?.name}
+            · {workout.device.model ?? workout.device.name}
+          {/if}
+          {#if workout.recordingMethod === 'manual'}· added by hand{/if}
         </span>
       </div>
     {/each}

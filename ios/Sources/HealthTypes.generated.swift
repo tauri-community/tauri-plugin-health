@@ -81,16 +81,72 @@ public struct Availability: Codable {
 	}
 }
 
+/// Android only: what sort of device made a record.
+public enum DeviceKind: String, Codable {
+	case watch
+	case phone
+	case scale
+	case ring
+	case headMounted
+	case fitnessBand
+	case chestStrap
+	case smartDisplay
+	case unknown
+}
+
+/// The device that made a record, as far as the platform knows it.
+public struct HealthDevice: Codable {
+	/// iOS only, e.g. "Apple Watch".
+	public let name: String?
+	public let manufacturer: String?
+	public let model: String?
+	/// Android only.
+	public let kind: DeviceKind?
+
+	public init(name: String?, manufacturer: String?, model: String?, kind: DeviceKind?) {
+		self.name = name
+		self.manufacturer = manufacturer
+		self.model = model
+		self.kind = kind
+	}
+}
+
+/// How a record came to be.
+public enum RecordingMethod: String, Codable {
+	/// Typed in by the user.
+	case manual
+	/// Android only: recorded passively by a device or app.
+	case automatic
+	/// Android only: recorded while the user had a session running.
+	case activelyRecorded
+	/// Not stated. On iOS this is every record the user did not type in,
+	/// because HealthKit only marks manual entries.
+	case unknown
+}
+
 public struct HeartRateSample: Codable {
 	public let timestamp: Int64
 	public let bpm: Double
 	/// Recording app/device name (iOS) or package (Android).
 	public let source: String?
+	/// Record id. On Android one Health Connect record holds a series of
+	/// samples, so neighbouring samples can share an id: use `id` together
+	/// with `timestamp` to identify one sample.
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
 
-	public init(timestamp: Int64, bpm: Double, source: String?) {
+	public init(timestamp: Int64, bpm: Double, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
 		self.timestamp = timestamp
 		self.bpm = bpm
 		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
 	}
 }
 
@@ -213,11 +269,15 @@ public struct SleepStageSample: Codable {
 	public let stage: SleepStage
 	public let start: Int64
 	public let end: Int64
+	/// iOS only: HealthKit stores every stage as its own record. On Android
+	/// stages belong to the session record.
+	public let id: String?
 
-	public init(stage: SleepStage, start: Int64, end: Int64) {
+	public init(stage: SleepStage, start: Int64, end: Int64, id: String?) {
 		self.stage = stage
 		self.start = start
 		self.end = end
+		self.id = id
 	}
 }
 
@@ -226,12 +286,25 @@ public struct SleepSession: Codable {
 	public let end: Int64
 	/// Recording app/device name (iOS) or package (Android).
 	public let source: String?
+	/// Record id. Health Connect's session id on Android. HealthKit has no
+	/// session record, so on iOS this is the id of the first stage sample,
+	/// and each stage carries its own id.
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
 	public let stages: [SleepStageSample]
 
-	public init(start: Int64, end: Int64, source: String?, stages: [SleepStageSample]) {
+	public init(start: Int64, end: Int64, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?, stages: [SleepStageSample]) {
 		self.start = start
 		self.end = end
 		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
 		self.stages = stages
 	}
 }
@@ -285,8 +358,15 @@ public struct Workout: Codable {
 	public let distanceMeters: Double?
 	/// Recording app/device name (iOS) or package (Android).
 	public let source: String?
+	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
 
-	public init(start: Int64, end: Int64, activityType: ActivityType, rawActivityType: Int64, durationSec: Double, calories: Double?, distanceMeters: Double?, source: String?) {
+	public init(start: Int64, end: Int64, activityType: ActivityType, rawActivityType: Int64, durationSec: Double, calories: Double?, distanceMeters: Double?, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
 		self.start = start
 		self.end = end
 		self.activityType = activityType
@@ -295,6 +375,10 @@ public struct Workout: Codable {
 		self.calories = calories
 		self.distanceMeters = distanceMeters
 		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
 	}
 }
 

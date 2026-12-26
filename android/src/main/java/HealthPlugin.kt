@@ -391,6 +391,10 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                                 start = record.startTime.toEpochMilli(),
                                 end = record.endTime.toEpochMilli(),
                                 source = record.metadata.dataOrigin.packageName,
+                                id = record.metadata.id,
+                                sourceId = record.metadata.dataOrigin.packageName,
+                                device = HealthMapping.device(record.metadata.device),
+                                recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
                                 stages = record.stages.map { stage ->
                                     SleepStageSample(
                                         stage = HealthMapping.sleepStage(stage.stage),
@@ -447,6 +451,10 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                             durationSec = Duration.between(record.startTime, record.endTime)
                                 .seconds.toDouble(),
                             source = record.metadata.dataOrigin.packageName,
+                            id = record.metadata.id,
+                            sourceId = record.metadata.dataOrigin.packageName,
+                            device = HealthMapping.device(record.metadata.device),
+                            recordingMethod = HealthMapping.recordingMethod(record.metadata.recordingMethod),
                         )
                         try {
                             val aggregate = healthClient.aggregate(
@@ -491,8 +499,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
         scope.launch {
             try {
-                val all = mutableListOf<Pair<Long, Double>>()
-                val sources = mutableMapOf<Long, String>()
+                val all = mutableListOf<HeartRateSample>()
                 var pageToken: String? = null
                 do {
                     val response = healthClient.readRecords(
@@ -507,22 +514,28 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     )
                     for (record in response.records) {
                         val source = record.metadata.dataOrigin.packageName
+                        val device = HealthMapping.device(record.metadata.device)
+                        val method = HealthMapping.recordingMethod(record.metadata.recordingMethod)
                         for (sample in record.samples) {
-                            val ts = sample.time.toEpochMilli()
-                            all.add(ts to sample.beatsPerMinute.toDouble())
-                            sources[ts] = source
+                            all.add(
+                                HeartRateSample(
+                                    timestamp = sample.time.toEpochMilli(),
+                                    bpm = sample.beatsPerMinute.toDouble(),
+                                    source = source,
+                                    id = record.metadata.id,
+                                    sourceId = source,
+                                    device = device,
+                                    recordingMethod = method,
+                                ),
+                            )
                         }
                     }
                     pageToken = response.pageToken
                 } while (pageToken != null)
 
-                all.sortBy { it.first }
+                all.sortBy { it.timestamp }
                 val limit = args.limit?.toInt() ?: 1000
-                val kept = if (all.size > limit) all.takeLast(limit) else all
-                val samples = kept.map { (ts, bpm) ->
-                    HeartRateSample(timestamp = ts, bpm = bpm, source = sources[ts])
-                }
-                invoke.resolveWire(QueryHeartRateSamplesResponse(samples))
+                invoke.resolveWire(QueryHeartRateSamplesResponse(all.takeLast(limit)))
             } catch (e: SecurityException) {
                 invoke.reject("permission not granted: ${e.message}")
             } catch (e: Exception) {

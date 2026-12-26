@@ -22,6 +22,21 @@ final class HealthQueries {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
+    // MARK: record metadata
+
+    private static func device(of sample: HKSample) -> HealthDevice? {
+        guard let device = sample.device else { return nil }
+        if device.name == nil && device.manufacturer == nil && device.model == nil { return nil }
+        return HealthDevice(
+            name: device.name, manufacturer: device.manufacturer, model: device.model, kind: nil)
+    }
+
+    /// HealthKit only marks manual entries; it does not say how the rest
+    /// was recorded.
+    private static func recordingMethod(of sample: HKSample) -> RecordingMethod {
+        (sample.metadata?[HKMetadataKeyWasUserEntered] as? Bool) == true ? .manual : .unknown
+    }
+
     // MARK: aggregates
 
     /// Single-quantity-type statistics collection over [start, end).
@@ -186,11 +201,16 @@ final class HealthQueries {
                             start: Self.ms(first.startDate),
                             end: Self.ms(last.endDate),
                             source: first.sourceRevision.source.name,
+                            id: first.uuid.uuidString,
+                            sourceId: first.sourceRevision.source.bundleIdentifier,
+                            device: Self.device(of: first),
+                            recordingMethod: Self.recordingMethod(of: first),
                             stages: current.map {
                                 SleepStageSample(
                                     stage: HealthMapping.sleepStage(fromRawValue: $0.value),
                                     start: Self.ms($0.startDate),
-                                    end: Self.ms($0.endDate))
+                                    end: Self.ms($0.endDate),
+                                    id: $0.uuid.uuidString)
                             }))
                     current = []
                 }
@@ -245,7 +265,11 @@ final class HealthQueries {
                     durationSec: workout.duration,
                     calories: calories,
                     distanceMeters: workout.totalDistance?.doubleValue(for: .meter()),
-                    source: workout.sourceRevision.source.name)
+                    source: workout.sourceRevision.source.name,
+                    id: workout.uuid.uuidString,
+                    sourceId: workout.sourceRevision.source.bundleIdentifier,
+                    device: Self.device(of: workout),
+                    recordingMethod: Self.recordingMethod(of: workout))
             }
             completion(.success(results))
         }
@@ -277,7 +301,11 @@ final class HealthQueries {
                 HeartRateSample(
                     timestamp: Self.ms($0.startDate),
                     bpm: $0.quantity.doubleValue(for: bpmUnit),
-                    source: $0.sourceRevision.source.name)
+                    source: $0.sourceRevision.source.name,
+                    id: $0.uuid.uuidString,
+                    sourceId: $0.sourceRevision.source.bundleIdentifier,
+                    device: Self.device(of: $0),
+                    recordingMethod: Self.recordingMethod(of: $0))
             }
             completion(.success(results.reversed()))
         }
