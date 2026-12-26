@@ -1238,7 +1238,21 @@ mod write_checks {
         }
     }
 
+    /// The first day of the years 1 and 4001. HealthKit ends the app, or never
+    /// answers, for dates outside of these.
+    const DATES: std::ops::Range<i64> = -62_135_596_800_000..64_092_211_200_000;
+
+    fn date(ms: i64) -> Result<()> {
+        if DATES.contains(&ms) {
+            Ok(())
+        } else {
+            invalid(format!("{ms} is not a date in epoch milliseconds"))
+        }
+    }
+
     fn after(start: i64, end: i64) -> Result<()> {
+        date(start)?;
+        date(end)?;
         if start < end {
             Ok(())
         } else {
@@ -1325,6 +1339,8 @@ mod write_checks {
                     | Metric::FlightsClimbed
                     | Metric::Mindfulness
             );
+            date(self.start)?;
+            self.end.map_or(Ok(()), date)?;
             match self.end {
                 None if over_time => invalid(format!("{:?} needs an `end`", self.metric)),
                 Some(end) if over_time => after(self.start, end),
@@ -1526,6 +1542,31 @@ mod write_tests {
         assert!(!ok(Metric::Mindfulness, Some(1.0), Some(2000)));
         assert!(!ok(Metric::Sleep, Some(1.0), Some(2000)));
         assert!(!ok(Metric::ExerciseTime, Some(1.0), Some(2000)));
+    }
+
+    #[test]
+    fn dates_are_in_milliseconds() {
+        let microseconds = 1_798_000_000_000_000;
+        let mut options = sample(Metric::HeartRate, Some(60.0), None);
+        options.samples[0].start = microseconds;
+        assert!(options.validate().is_err());
+        assert!(sample(Metric::Steps, Some(1.0), Some(microseconds))
+            .validate()
+            .is_err());
+        let workout = |start| {
+            WriteWorkoutOptions {
+                activity_type: ActivityType::Running,
+                start,
+                end: start + 1000,
+                calories: None,
+                distance_meters: None,
+                recording_method: None,
+            }
+            .validate()
+        };
+        assert!(workout(-2_200_000_000_000).is_ok());
+        assert!(workout(microseconds).is_err());
+        assert!(workout(-62_167_219_200_000).is_err());
     }
 
     #[test]
