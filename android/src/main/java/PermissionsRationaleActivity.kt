@@ -6,6 +6,7 @@
 package app.tauri.health
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -18,6 +19,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class PermissionsRationaleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +45,12 @@ class PermissionsRationaleActivity : Activity() {
             layout.addView(Button(this).apply {
                 text = getString(R.string.tauri_health_rationale_policy_button)
                 setOnClickListener {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (e: ActivityNotFoundException) {
+                        // No browser, or an address without https://.
+                        Toast.makeText(context, url, Toast.LENGTH_LONG).show()
+                    }
                 }
             })
         }
