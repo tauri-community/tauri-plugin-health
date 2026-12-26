@@ -197,6 +197,14 @@ pub struct PermissionsRequest {
     /// Metrics to write. Each one needs its `write-*` Cargo feature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<Vec<Metric>>,
+    /// Read further back than 30 days before the first permission on
+    /// Android. Needs the `history` Cargo feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<bool>,
+    /// Read while your app is in the background on Android. Needs the
+    /// `background` Cargo feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<bool>,
 }
 
 impl From<RequestPermissionsOptions> for PermissionsRequest {
@@ -211,8 +219,20 @@ impl From<RequestPermissionsOptions> for PermissionsRequest {
 impl PermissionsRequest {
     pub(crate) fn validate(&self) -> crate::Result<()> {
         let write = self.write.as_deref().unwrap_or_default();
-        if self.read.is_empty() && write.is_empty() {
+        let history = self.history.unwrap_or_default();
+        let background = self.background.unwrap_or_default();
+        if self.read.is_empty() && write.is_empty() && !history && !background {
             return Err(crate::Error::InvalidArgs("no metrics in request".into()));
+        }
+        for (asked, built_in, name) in [
+            (history, cfg!(feature = "history"), "history"),
+            (background, cfg!(feature = "background"), "background"),
+        ] {
+            if asked && !built_in {
+                return Err(crate::Error::InvalidArgs(format!(
+                    "`{name}` needs the `{name}` Cargo feature of tauri-plugin-health"
+                )));
+            }
         }
         write.iter().try_for_each(|metric| metric.check_writable())
     }
@@ -242,6 +262,14 @@ pub struct PermissionsResponse {
     /// `state` is only about reading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<Vec<Metric>>,
+    /// Whether your app may read data from before the 30 days that Android
+    /// allows by default. Always true on iOS, which has no such limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<bool>,
+    /// Whether your app may read while it is in the background. Always true
+    /// on iOS, where it works as long as the device is unlocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<bool>,
 }
 
 #[typeshare]
@@ -1112,8 +1140,9 @@ pub struct HealthRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetChangesResponse {
-    /// New and edited records. Store them by `id`, so that an edit replaces
-    /// what you have. A record that belongs to two of the metrics you follow
+    /// New and edited records. Store them by `id`: on Android an edited
+    /// record comes with the id it already had. HealthKit never edits, it
+    /// deletes a record and adds a new one. A record that belongs to two of the metrics you follow
     /// is listed for each of them.
     pub changes: Vec<HealthRecord>,
     /// Ids of records that are gone. Handle these after `changes`. They can
@@ -1129,6 +1158,54 @@ pub struct GetChangesResponse {
     /// `nextToken` is a new token that starts now. Read the time range you
     /// need again, then go on with `nextToken`.
     pub token_expired: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchOptions {
+    /// Any metric but `activitySummary` and `workoutRoutes`.
+    pub metrics: Vec<Metric>,
+}
+
+impl WatchOptions {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        check_recorded(&self.metrics)
+    }
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchRef {
+    #[typeshare(serialized_as = "I54")]
+    pub id: u32,
+}
+
+/// Says that there may be something new, not what. `getChanges` has that.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthDataChanged {
+    /// The metrics that changed. Health Connect does not say what a deleted
+    /// record was, so after a deletion on Android these are all the metrics
+    /// you follow.
+    pub metrics: Vec<Metric>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundDeliveryOptions {
+    /// Any metric but `activitySummary` and `workoutRoutes`.
+    pub metrics: Vec<Metric>,
+}
+
+#[cfg_attr(not(feature = "background"), allow(dead_code))]
+impl BackgroundDeliveryOptions {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        check_recorded(&self.metrics)
+    }
 }
 
 /// Checks shared by both platforms, run before the native bridge. HealthKit
@@ -1373,6 +1450,20 @@ mod request_tests {
         assert!(check(&[]).is_err());
         assert!(check(&[Metric::Steps, Metric::ActivitySummary]).is_err());
         assert!(check(&[Metric::WorkoutRoutes]).is_err());
+    }
+
+    #[test]
+    fn history_and_background_need_their_features() {
+        let history = PermissionsRequest {
+            history: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(history.validate().is_ok(), cfg!(feature = "history"));
+        let background = PermissionsRequest {
+            background: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(background.validate().is_ok(), cfg!(feature = "background"));
     }
 
     #[cfg(not(feature = "write-steps"))]

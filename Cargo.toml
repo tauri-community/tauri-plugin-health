@@ -96,6 +96,11 @@ write-all = [
     "write-mindfulness", "write-oxygen-saturation", "write-respiratory-rate"
 ]
 
+# More than reading the last weeks while the app is open. Each adds an Android
+# permission, `background` also has the commands for iOS background delivery.
+history = []
+background = []
+
 # Turned on by the features above, not meant to be enabled by hand:
 # `aggregated` by the metrics that `query_aggregated` can read, `write` by the
 # `write-*` ones.

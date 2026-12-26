@@ -103,8 +103,18 @@ The iOS **simulator** supports HealthKit but starts empty. Add samples in the
 Health app (Browse → metric → Add Data), or run the example app and tap
 "Fill with sample data".
 
-Only if your app writes: add an `NSHealthUpdateUsageDescription` string next to
-the other one. Without it, asking for write access is rejected.
+Two more things, only if you use them:
+
+- Your app writes: add an `NSHealthUpdateUsageDescription` string next to the
+  other one. Without it, asking for write access is rejected.
+- Your app wants [updates in the background](#being-told-about-changes): add
+  the background delivery entitlement. In Xcode it is the "Background Delivery"
+  checkbox of the HealthKit capability. Without it, `enableBackgroundDelivery`
+  is rejected.
+  ```xml
+  <key>com.apple.developer.healthkit.background-delivery</key>
+  <true/>
+  ```
 
 ### Android
 
@@ -275,8 +285,8 @@ do {
 
 The token is a string (up to about 12 kB on iOS). It works after a restart, on
 the device it came from. Every change is a full record with its `metric`, `id`,
-times and source, plus a `value`, a `workout` or sleep `stages`. An edited
-record arrives with the `id` it already had.
+times and source, plus a `value`, a `workout` or sleep `stages`. On Android an
+edited record arrives with the `id` it already had.
 
 - `tokenExpired` happens on Android when a token was not used for 30 days.
   `nextToken` is then a fresh one that starts now, so read your range again and
@@ -289,9 +299,68 @@ record arrives with the `id` it already had.
   `querySleep` puts the night together.
 - On Android a workout in `changes` has no calories and distance. They are
   records of their own, and `queryWorkoutDetail` adds them up.
+- HealthKit never edits a record. An edit there is a deletion and a new record.
 - With `totalCalories` on iOS you get the active and the basal records, which
   are parts of the total. `activitySummary` and `workoutRoutes` have no
   changes.
+
+### Being told about changes
+
+```ts
+import { onHealthDataChanged } from '@sosweetham/tauri-plugin-health-api';
+
+const listener = await onHealthDataChanged({ metrics: ['steps', 'sleep'] }, ({ metrics }) => {
+  // Something about these metrics changed. Fetch it with getChanges().
+});
+await listener.unregister();
+```
+
+The event only says where to look. It can also come without news, and iOS sends
+one as soon as you start listening.
+
+- **iOS** calls you when HealthKit reports a change.
+- **Android** has nothing like that. The plugin looks for changes when your app
+  comes to the front, and every 15 seconds while it stays there.
+
+On iOS your app can also be woken, or started, in the background:
+
+```ts
+await enableBackgroundDelivery({ metrics: ['steps', 'sleep'] });
+await disableBackgroundDelivery();
+```
+
+This needs the `background` Cargo feature and the entitlement from the
+[setup](#ios). It is remembered until you turn it off. Call
+`onHealthDataChanged` every time your page loads, it gets these updates too.
+The app then has about 20 seconds. HealthKit decides when to wake it: steps come
+at most once an hour, nothing is read while the iPhone is locked, and the user
+can switch off Background App Refresh. The simulator never wakes an app for
+this, so test it on an iPhone.
+
+In Rust, `app.health().start_watching(options, |event| { ... })` does the same
+without a page.
+
+### Older data, and reading in the background
+
+Android has two more permissions. Each has a Cargo feature, `history` and
+`background`, and a switch in `requestPermissions`:
+
+```ts
+const { history, background } = await requestPermissions({
+  read: ['steps', 'sleep'],
+  history: true,
+  background: true,
+});
+```
+
+- `history`: read data from more than 30 days before the first permission.
+- `background`: read while your app is not on the screen, for example from a
+  job that you schedule with WorkManager. Health Connect cannot wake your app,
+  so `enableBackgroundDelivery` rejects on Android.
+
+Both come back as `false` when the user said no, or when Health Connect on the
+device is too old to know them. On iOS there is nothing to ask for, and they are
+always `true`.
 
 ### Writing
 
@@ -390,9 +459,13 @@ series of samples, and those share one `id`.
   Treat "no data" as possibly-denied and offer `openSettings()`. Android
   returns the real grant set (`state: 'exact'`).
 - **Health Connect history window**: by default an app can only read data
-  from up to 30 days before its **first** permission grant. (Newer Health
-  Connect versions add `READ_HEALTH_DATA_HISTORY` to lift this — not
-  exposed in v1.)
+  from up to 30 days before its **first** permission grant. Older data is left
+  out without an error. Ask for
+  [`history`](#older-data-and-reading-in-the-background) to lift this.
+- **iOS asks about reading and writing together.** HealthKit keeps one answer
+  per type of data. When you ask to write something your app already reads, or
+  the other way round, the sheet shows both questions again and the user has to
+  answer both. If you know you need both, ask in one call.
 - **Sleep sessions on iOS are reconstructed** (HealthKit has no session
   object): samples are grouped per source and split on >60-minute gaps,
   which may differ slightly from the Health app's own grouping. Android
@@ -456,8 +529,8 @@ variant in `models.rs` surfaces as a compile error in the Kotlin/Swift
 
 `examples/tauri-app` — Svelte 5 demo with availability banner, permission
 flow, a button that writes a month of sample data, Today/7d/30d presets, bar
-charts per metric, a sleep-stage timeline, a workouts list, and a list of what
-changed since the last look.
+charts per metric, a sleep-stage timeline, a workouts list, and a live list of
+what changed.
 
 ```bash
 cd examples/tauri-app

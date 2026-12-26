@@ -118,6 +118,33 @@ impl<R: Runtime> Health<R> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
 
+    pub fn start_watching(
+        &self,
+        options: WatchOptions,
+        _on_change: impl Fn(HealthDataChanged) + Send + Sync + 'static,
+    ) -> crate::Result<WatchRef> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn stop_watching(&self, _watch: WatchRef) -> crate::Result<()> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "background")]
+    pub fn enable_background_delivery(
+        &self,
+        options: BackgroundDeliveryOptions,
+    ) -> crate::Result<()> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "background")]
+    pub fn disable_background_delivery(&self) -> crate::Result<()> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
     pub fn list_sources(&self, _options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }

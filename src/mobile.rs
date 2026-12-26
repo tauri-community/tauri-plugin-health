@@ -1,5 +1,6 @@
-use serde::de::DeserializeOwned;
+use serde::{de::DeserializeOwned, Serialize};
 use tauri::{
+    ipc::Channel,
     plugin::{PluginApi, PluginHandle},
     AppHandle, Runtime,
 };
@@ -19,6 +20,16 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
     #[cfg(target_os = "ios")]
     let handle = api.register_ios_plugin(init_plugin_health)?;
     Ok(Health(handle))
+}
+
+#[cfg(all(feature = "background", not(target_os = "ios")))]
+const NO_WAKE_UPS: &str =
+    "Health Connect cannot wake an app, schedule your own work and read the changes there";
+
+#[derive(Serialize)]
+struct StartWatching {
+    options: WatchOptions,
+    channel: Channel,
 }
 
 /// Access to the health APIs on mobile.
@@ -161,6 +172,57 @@ impl<R: Runtime> Health<R> {
         self.0
             .run_mobile_plugin("getChanges", options)
             .map_err(Into::into)
+    }
+
+    /// Calls `on_change` when records of the metrics may have been added,
+    /// edited or deleted. iOS also calls it once right away.
+    pub fn start_watching(
+        &self,
+        options: WatchOptions,
+        on_change: impl Fn(HealthDataChanged) + Send + Sync + 'static,
+    ) -> crate::Result<WatchRef> {
+        options.validate()?;
+        let channel = Channel::new(move |event| {
+            on_change(event.deserialize()?);
+            Ok(())
+        });
+        let watch = WatchRef { id: channel.id() };
+        self.0
+            .run_mobile_plugin::<()>("startWatching", StartWatching { options, channel })?;
+        Ok(watch)
+    }
+
+    pub fn stop_watching(&self, watch: WatchRef) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin("stopWatching", watch)
+            .map_err(Into::into)
+    }
+
+    /// iOS only: Health Connect cannot wake an app.
+    #[cfg(feature = "background")]
+    pub fn enable_background_delivery(
+        &self,
+        options: BackgroundDeliveryOptions,
+    ) -> crate::Result<()> {
+        options.validate()?;
+        #[cfg(target_os = "ios")]
+        return self
+            .0
+            .run_mobile_plugin("enableBackgroundDelivery", options)
+            .map_err(Into::into);
+        #[cfg(not(target_os = "ios"))]
+        Err(crate::Error::Unsupported(NO_WAKE_UPS))
+    }
+
+    #[cfg(feature = "background")]
+    pub fn disable_background_delivery(&self) -> crate::Result<()> {
+        #[cfg(target_os = "ios")]
+        return self
+            .0
+            .run_mobile_plugin("disableBackgroundDelivery", ())
+            .map_err(Into::into);
+        #[cfg(not(target_os = "ios"))]
+        Err(crate::Error::Unsupported(NO_WAKE_UPS))
     }
 
     pub fn list_sources(&self, options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {

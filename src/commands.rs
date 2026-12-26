@@ -1,4 +1,4 @@
-use tauri::{command, AppHandle, Runtime};
+use tauri::{command, ipc::Channel, AppHandle, Runtime};
 
 use crate::models::*;
 use crate::Error;
@@ -130,6 +130,38 @@ pub(crate) async fn get_changes<R: Runtime>(
     options: GetChangesOptions,
 ) -> Result<GetChangesResponse> {
     app.health().get_changes(options)
+}
+
+#[command]
+pub(crate) async fn start_watching<R: Runtime>(
+    app: AppHandle<R>,
+    options: WatchOptions,
+    channel: Channel<HealthDataChanged>,
+) -> Result<WatchRef> {
+    app.health().start_watching(options, move |event| {
+        // Fails when the page is gone, and then nobody is listening.
+        let _ = channel.send(event);
+    })
+}
+
+#[command]
+pub(crate) async fn stop_watching<R: Runtime>(app: AppHandle<R>, options: WatchRef) -> Result<()> {
+    app.health().stop_watching(options)
+}
+
+#[cfg(feature = "background")]
+#[command]
+pub(crate) async fn enable_background_delivery<R: Runtime>(
+    app: AppHandle<R>,
+    options: BackgroundDeliveryOptions,
+) -> Result<()> {
+    app.health().enable_background_delivery(options)
+}
+
+#[cfg(feature = "background")]
+#[command]
+pub(crate) async fn disable_background_delivery<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+    app.health().disable_background_delivery()
 }
 
 #[command]

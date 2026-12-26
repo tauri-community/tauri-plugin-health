@@ -11,6 +11,8 @@ fn main() {
         "list_sources",
         "get_sync_token",
         "get_changes",
+        "start_watching",
+        "stop_watching",
     ];
 
     #[cfg(feature = "aggregated")]
@@ -30,6 +32,8 @@ fn main() {
     commands.push("write_sleep_session");
     #[cfg(feature = "write")]
     commands.extend(["write_samples", "delete_records"]);
+    #[cfg(feature = "background")]
+    commands.extend(["enable_background_delivery", "disable_background_delivery"]);
 
     // ── 2. Generate permissions/default.toml ──
     #[allow(unused_mut)]
@@ -41,6 +45,8 @@ fn main() {
         "allow-list-sources",
         "allow-get-sync-token",
         "allow-get-changes",
+        "allow-start-watching",
+        "allow-stop-watching",
     ];
 
     #[cfg(feature = "aggregated")]
@@ -60,6 +66,8 @@ fn main() {
     perms.push("allow-write-sleep-session");
     #[cfg(feature = "write")]
     perms.extend(["allow-write-samples", "allow-delete-records"]);
+    #[cfg(feature = "background")]
+    perms.extend(["allow-enable-background-delivery", "allow-disable-background-delivery"]);
 
     let perms_toml = format!(
         r#""$schema" = "schemas/schema.json"
@@ -127,6 +135,12 @@ permissions = [
 
     #[cfg(feature = "workout-routes")]
     android_perms.push("android.permission.health.READ_EXERCISE_ROUTES");
+
+    #[cfg(feature = "history")]
+    android_perms.push("android.permission.health.READ_HEALTH_DATA_HISTORY");
+
+    #[cfg(feature = "background")]
+    android_perms.push("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND");
 
     for (enabled, permission) in [
         (cfg!(feature = "write-steps"), "android.permission.health.WRITE_STEPS"),

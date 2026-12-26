@@ -73,7 +73,7 @@
   async function askPermissions() {
     permissionError = '';
     try {
-      permissions = await requestPermissions({ read: ALL_METRICS });
+      permissions = await requestPermissions({ read: ALL_METRICS, history: true, background: true });
       refresh += 1;
     } catch (e) {
       permissionError = String(e);
@@ -111,6 +111,8 @@
           {#each permissions.granted as metric (metric)}
             <span class="chip">{metric}</span>
           {/each}
+          {#if permissions.history}<span class="chip">history</span>{/if}
+          {#if permissions.background}<span class="chip">background</span>{/if}
           <span class="chip state">
             {permissions.state === 'exact' ? 'exact' : 'best effort (iOS)'}
           </span>
@@ -149,6 +151,6 @@
     {/if}
     <SleepTimeline {range} />
     <WorkoutsList {range} />
-    <SyncCard />
+    <SyncCard platform={availability.platform} {refresh} onchange={() => (refresh += 1)} />
   {/if}
 </main>

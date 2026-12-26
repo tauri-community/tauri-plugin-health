@@ -210,6 +210,15 @@ public struct Availability: Codable {
 	}
 }
 
+public struct BackgroundDeliveryOptions: Codable {
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
 /// Points at one record in the health store.
 public struct RecordRef: Codable {
 	public let metric: Metric
@@ -437,8 +446,9 @@ public struct HealthRecord: Codable {
 }
 
 public struct GetChangesResponse: Codable {
-	/// New and edited records. Store them by `id`, so that an edit replaces
-	/// what you have. A record that belongs to two of the metrics you follow
+	/// New and edited records. Store them by `id`: on Android an edited
+	/// record comes with the id it already had. HealthKit never edits, it
+	/// deletes a record and adds a new one. A record that belongs to two of the metrics you follow
 	/// is listed for each of them.
 	public let changes: [HealthRecord]
 	/// Ids of records that are gone. Handle these after `changes`. They can
@@ -480,6 +490,18 @@ public struct GetSyncTokenResponse: Codable {
 
 	public init(token: String) {
 		self.token = token
+	}
+}
+
+/// Says that there may be something new, not what. `getChanges` has that.
+public struct HealthDataChanged: Codable {
+	/// The metrics that changed. Health Connect does not say what a deleted
+	/// record was, so after a deletion on Android these are all the metrics
+	/// you follow.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
 	}
 }
 
@@ -600,10 +622,18 @@ public struct PermissionsRequest: Codable {
 	public let read: [Metric]
 	/// Metrics to write. Each one needs its `write-*` Cargo feature.
 	public let write: [Metric]?
+	/// Read further back than 30 days before the first permission on
+	/// Android. Needs the `history` Cargo feature.
+	public let history: Bool?
+	/// Read while your app is in the background on Android. Needs the
+	/// `background` Cargo feature.
+	public let background: Bool?
 
-	public init(read: [Metric], write: [Metric]?) {
+	public init(read: [Metric], write: [Metric]?, history: Bool?, background: Bool?) {
 		self.read = read
 		self.write = write
+		self.history = history
+		self.background = background
 	}
 }
 
@@ -624,11 +654,19 @@ public struct PermissionsResponse: Codable {
 	/// Metrics your app may write. Both platforms report this exactly,
 	/// `state` is only about reading.
 	public let write: [Metric]?
+	/// Whether your app may read data from before the 30 days that Android
+	/// allows by default. Always true on iOS, which has no such limit.
+	public let history: Bool?
+	/// Whether your app may read while it is in the background. Always true
+	/// on iOS, where it works as long as the device is unlocked.
+	public let background: Bool?
 
-	public init(granted: [Metric], state: PermissionAccuracy, write: [Metric]?) {
+	public init(granted: [Metric], state: PermissionAccuracy, write: [Metric]?, history: Bool?, background: Bool?) {
 		self.granted = granted
 		self.state = state
 		self.write = write
+		self.history = history
+		self.background = background
 	}
 }
 
@@ -804,6 +842,23 @@ public struct RoutePoint: Codable {
 		self.altitude = altitude
 		self.horizontalAccuracy = horizontalAccuracy
 		self.verticalAccuracy = verticalAccuracy
+	}
+}
+
+public struct WatchOptions: Codable {
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
+public struct WatchRef: Codable {
+	public let id: Int64
+
+	public init(id: Int64) {
+		self.id = id
 	}
 }
 

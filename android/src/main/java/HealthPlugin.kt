@@ -22,6 +22,7 @@ import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
@@ -44,15 +45,22 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import app.tauri.Logger
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.fasterxml.jackson.databind.JsonNode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -68,10 +76,19 @@ private fun Invoke.resolveWire(value: Any) {
     resolve(JSObject(WireJson.stringify(value)))
 }
 
+/** Apps in front may ask Health Connect far more often than this. */
+private const val POLL_INTERVAL_MS = 15_000L
+
 private fun originFilter(sources: List<String>?): Set<DataOrigin> =
     sources.orEmpty().map { DataOrigin(it) }.toSet()
 
 private fun RecordsQuery.originFilter(): Set<DataOrigin> = originFilter(sources)
+
+@InvokeArg
+class StartWatchingArgs {
+    lateinit var options: JsonNode
+    lateinit var channel: Channel
+}
 
 @TauriPlugin
 class HealthPlugin(private val activity: Activity) : Plugin(activity) {
@@ -149,18 +166,38 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         val write = args.write.orEmpty()
         val permissions = (
             args.read.filter { isSupported(it) }.mapNotNull { HealthMapping.readPermission(it) } +
-                write.filter { isSupported(it) }.mapNotNull { HealthMapping.writePermission(it) }
+                write.filter { isSupported(it) }.mapNotNull { HealthMapping.writePermission(it) } +
+                extraPermissions(args)
             ).toSet()
         if (permissions.isEmpty()) {
+            val asked = (args.read + write).map { it.string } + listOfNotNull(
+                "history".takeIf { args.history == true },
+                "background".takeIf { args.background == true },
+            )
             invoke.reject(
-                "not available in Health Connect on this device: " +
-                    (args.read + write).joinToString { it.string },
+                "not available in Health Connect on this device: ${asked.joinToString()}",
             )
             return
         }
         val contract = PermissionController.createRequestPermissionResultContract()
         val intent: Intent = contract.createIntent(activity, permissions)
         startActivityForResult(invoke, intent, "onHealthPermissionResult")
+    }
+
+    /** Left out when this device's Health Connect does not know them. */
+    private fun extraPermissions(args: PermissionsRequest): List<String> {
+        fun has(feature: Int) = client?.features?.getFeatureStatus(feature) ==
+            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        return listOfNotNull(
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY.takeIf {
+                args.history == true &&
+                    has(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)
+            },
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND.takeIf {
+                args.background == true &&
+                    has(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)
+            },
+        )
     }
 
     @ActivityCallback
@@ -186,6 +223,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             granted = read.filter { HealthMapping.readPermission(it) in granted },
             state = PermissionAccuracy.Exact,
             write = write.filter { HealthMapping.writePermission(it) in granted },
+            history = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in granted,
+            background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted,
         )
     }
 
@@ -851,13 +890,20 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
-    fun getChanges(invoke: Invoke) = withClient(invoke, "getChanges") { healthClient ->
-        val args = WireJson.parse<GetChangesOptions>(invoke.getRawArgs())
-        val state = SyncToken.decode(args.token)
+    fun getChanges(invoke: Invoke) = withClient(invoke, "getChanges") {
+        changesSince(it, WireJson.parse<GetChangesOptions>(invoke.getRawArgs()).token)
+    }
+
+    /** One page. */
+    private suspend fun changesSince(
+        healthClient: HealthConnectClient,
+        token: String,
+    ): GetChangesResponse {
+        val state = SyncToken.decode(token)
         requireRead(healthClient, state.metrics)
         val response = healthClient.getChanges(state.token)
         if (response.changesTokenExpired) {
-            return@withClient GetChangesResponse(
+            return GetChangesResponse(
                 changes = emptyList(),
                 deletedIds = emptyList(),
                 nextToken = newToken(healthClient, state.metrics),
@@ -865,7 +911,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 tokenExpired = true,
             )
         }
-        GetChangesResponse(
+        return GetChangesResponse(
             changes = response.changes.filterIsInstance<UpsertionChange>()
                 .flatMap { HealthRecords.of(it.record, state.metrics) },
             deletedIds = response.changes.filterIsInstance<DeletionChange>().map { it.recordId },
@@ -873,6 +919,21 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             hasMore = response.hasMore,
             tokenExpired = false,
         )
+    }
+
+    private suspend fun allChanges(
+        healthClient: HealthConnectClient,
+        token: String,
+    ): GetChangesResponse {
+        var page = changesSince(healthClient, token)
+        while (page.hasMore) {
+            val next = changesSince(healthClient, page.nextToken)
+            page = next.copy(
+                changes = page.changes + next.changes,
+                deletedIds = page.deletedIds + next.deletedIds,
+            )
+        }
+        return page
     }
 
     @Command
@@ -899,6 +960,78 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Exception) {
                 invoke.reject(e.message ?: "listSources failed")
             }
+        }
+    }
+
+    // Health Connect has no way to tell an app about changes, so look for them
+    // while the app is in front. Everything here runs on the main thread.
+
+    private class Watch(val metrics: List<Metric>, var token: String, val channel: Channel)
+
+    private val watches = mutableMapOf<Long, Watch>()
+    private var polling: Job? = null
+    private var inFront = true
+
+    @Command
+    fun startWatching(invoke: Invoke) {
+        val args = invoke.parseArgs(StartWatchingArgs::class.java)
+        val options = WireJson.mapper.treeToValue(args.options, WatchOptions::class.java)
+        withClient(invoke, "startWatching") {
+            requireRead(it, options.metrics)
+            val token = newToken(it, options.metrics)
+            watches[args.channel.id] = Watch(options.metrics, token, args.channel)
+            startPolling()
+        }
+    }
+
+    @Command
+    fun stopWatching(invoke: Invoke) {
+        val args = WireJson.parse<WatchRef>(invoke.getRawArgs())
+        scope.launch {
+            watches.remove(args.id)
+            if (watches.isEmpty()) polling?.cancel()
+            invoke.resolve()
+        }
+    }
+
+    override fun onPause() {
+        inFront = false
+        polling?.cancel()
+    }
+
+    override fun onResume() {
+        inFront = true
+        startPolling()
+    }
+
+    private fun startPolling() {
+        if (!inFront || watches.isEmpty() || polling?.isActive == true) return
+        polling = scope.launch {
+            while (true) {
+                watches.values.toList().forEach { look(it) }
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private suspend fun look(watch: Watch) {
+        try {
+            val page = client?.let { allChanges(it, watch.token) } ?: return
+            watch.token = page.nextToken
+            // A deletion does not say what was deleted.
+            val changed = if (page.tokenExpired || page.deletedIds.isNotEmpty()) {
+                watch.metrics
+            } else {
+                page.changes.map { it.metric }.distinct()
+            }
+            if (changed.isNotEmpty()) {
+                watch.channel.send(JSObject(WireJson.stringify(HealthDataChanged(changed))))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // No permission any more, or too many requests: try again later.
+            Logger.warn(getLogTag(), "could not look for changes: ${e.message}")
         }
     }
 

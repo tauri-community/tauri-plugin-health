@@ -26,6 +26,47 @@ final class HealthQueries {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
+    // MARK: permissions
+
+    static func hasUsageString(_ key: String) -> Bool {
+        Bundle.main.object(forInfoDictionaryKey: key) != nil
+    }
+
+    /// HealthKit keeps one answer per type, for reading and writing together.
+    /// Asking for one of the two takes the other one away, so ask again for
+    /// what the app has already. Types with nothing new are not shown.
+    ///
+    /// Leaves out what the app has no usage string for (any more), because
+    /// HealthKit ends the app over that.
+    func requestAuthorization(
+        read: Set<HKObjectType>, share: Set<HKSampleType>,
+        completion: @escaping (Bool, Error?) -> Void
+    ) {
+        var read = read
+        var share = share
+        let readable = read.compactMap { $0 as? HKSampleType }
+        if Self.hasUsageString("NSHealthUpdateUsageDescription") {
+            share.formUnion(
+                readable.filter { store.authorizationStatus(for: $0) == .sharingAuthorized })
+        }
+        let group = DispatchGroup()
+        for type in share.subtracting(readable)
+        where Self.hasUsageString("NSHealthShareUsageDescription") {
+            group.enter()
+            store.getRequestStatusForAuthorization(toShare: [], read: [type]) { status, _ in
+                DispatchQueue.main.async {
+                    if status == .unnecessary { read.insert(type) }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            self.store.requestAuthorization(
+                toShare: share.isEmpty ? nil : share, read: read.isEmpty ? nil : read,
+                completion: completion)
+        }
+    }
+
     // MARK: record metadata
 
     static func device(of sample: HKSample) -> HealthDevice? {

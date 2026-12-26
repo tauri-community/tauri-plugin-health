@@ -1,10 +1,11 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import type {
   ActivityType,
   Availability,
   Bucket,
   GetChangesResponse,
   GetSyncTokenResponse,
+  HealthDataChanged,
   HrvMeasure,
   ListSourcesResponse,
   Metric,
@@ -17,6 +18,7 @@ import type {
   RecordingMethod,
   RecordRef,
   SleepStage,
+  WatchRef,
   WorkoutDetail,
   WriteResponse,
 } from './bindings';
@@ -72,10 +74,17 @@ export async function isAvailable(): Promise<Availability> {
  * Cargo feature, and on iOS the app needs an
  * `NSHealthUpdateUsageDescription`. The metrics the user allowed are in
  * {@link PermissionsResponse.write}.
+ *
+ * `history` and `background` are extra switches on Android: read data from
+ * more than 30 days before the first permission, and read while the app is in
+ * the background. Each needs the Cargo feature of the same name. iOS does not
+ * ask for either, and always reports them as true.
  */
 export async function requestPermissions(options: {
   read?: Like<Metric>[];
   write?: Like<WritableMetric>[];
+  history?: boolean;
+  background?: boolean;
 }): Promise<PermissionsResponse> {
   return await invoke('plugin:health|request_permissions', {
     options: { ...options, read: options.read ?? [] },
@@ -222,6 +231,54 @@ export async function getSyncToken(options: {
  */
 export async function getChanges(token: string): Promise<GetChangesResponse> {
   return await invoke('plugin:health|get_changes', { options: { token } });
+}
+
+/**
+ * Calls `handler` when records of the metrics may have been added, edited or
+ * deleted. The event says which metrics, {@link getChanges} says what.
+ *
+ * - iOS: HealthKit calls right after you start, and then on every change. In
+ *   the background it needs {@link enableBackgroundDelivery}.
+ * - Android: Health Connect does not notify apps, so the plugin looks for
+ *   changes when the app comes to the front, and every 15 seconds while it is
+ *   there.
+ */
+export async function onHealthDataChanged(
+  options: { metrics: Like<RecordedMetric>[] },
+  handler: (event: HealthDataChanged) => void,
+): Promise<{ unregister: () => Promise<void> }> {
+  const channel = new Channel<HealthDataChanged>(handler);
+  const watch: WatchRef = await invoke('plugin:health|start_watching', {
+    options,
+    channel,
+  });
+  return {
+    unregister: async () => {
+      await invoke('plugin:health|stop_watching', { options: watch });
+    },
+  };
+}
+
+/**
+ * iOS only: lets HealthKit wake or start your app in the background when
+ * something changes. This is remembered until you turn it off, and calling it
+ * again replaces the metrics. Register {@link onHealthDataChanged} every time
+ * your page loads, it is called for these wake-ups too. The app gets about 20
+ * seconds.
+ *
+ * Needs the `background` Cargo feature and the HealthKit background delivery
+ * entitlement. Rejects without the entitlement, and always on Android, where
+ * nothing can wake the app.
+ */
+export async function enableBackgroundDelivery(options: {
+  metrics: Like<RecordedMetric>[];
+}): Promise<void> {
+  await invoke('plugin:health|enable_background_delivery', { options });
+}
+
+/** iOS only: turns {@link enableBackgroundDelivery} off. */
+export async function disableBackgroundDelivery(): Promise<void> {
+  await invoke('plugin:health|disable_background_delivery');
 }
 
 /**

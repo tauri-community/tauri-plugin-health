@@ -20,9 +20,20 @@ import Foundation
 import HealthKit
 import Tauri
 import UIKit
+import WebKit
+
+private struct StartWatchingArgs: Decodable {
+    let options: WatchOptions
+    let channel: Channel
+}
 
 class HealthPlugin: Plugin {
     private let queries = HealthQueries()
+    private lazy var observer = HealthObserver(store: queries.store)
+
+    override func load(webview: WKWebView) {
+        if HKHealthStore.isHealthDataAvailable() { observer.resumeBackgroundDelivery() }
+    }
 
     private func date(fromMs ms: Int64) -> Date {
         Date(timeIntervalSince1970: Double(ms) / 1000)
@@ -63,19 +74,26 @@ class HealthPlugin: Plugin {
         let read = Set(args.read.flatMap(\.objectTypes))
         let share = HealthMapping.shareTypes(for: write)
         if read.isEmpty && share.isEmpty {
-            invoke.reject(
-                "HealthKit cannot store " + write.map(\.rawValue).joined(separator: ", "))
+            guard write.isEmpty else {
+                invoke.reject(
+                    "HealthKit cannot store " + write.map(\.rawValue).joined(separator: ", "))
+                return
+            }
+            // Only `history` or `background`, which HealthKit has no question for.
+            invoke.resolve(
+                PermissionsResponse(
+                    granted: [], state: .unknown, write: [], history: true, background: true))
             return
         }
         // HealthKit ends the app when one of these is missing.
         for (needed, key) in [
             (!read.isEmpty, "NSHealthShareUsageDescription"),
             (!share.isEmpty, "NSHealthUpdateUsageDescription"),
-        ] where needed && Bundle.main.object(forInfoDictionaryKey: key) == nil {
+        ] where needed && !HealthQueries.hasUsageString(key) {
             invoke.reject("\(key) is missing in the app's Info.plist")
             return
         }
-        queries.store.requestAuthorization(toShare: share, read: read) { ok, error in
+        queries.requestAuthorization(read: read, share: share) { ok, error in
             if let error {
                 invoke.reject(error.localizedDescription)
                 return
@@ -88,7 +106,7 @@ class HealthPlugin: Plugin {
             invoke.resolve(
                 PermissionsResponse(
                     granted: args.read, state: .unknown,
-                    write: write.filter(self.queries.canWrite)))
+                    write: write.filter(self.queries.canWrite), history: true, background: true))
         }
     }
 
@@ -98,7 +116,7 @@ class HealthPlugin: Plugin {
         invoke.resolve(
             PermissionsResponse(
                 granted: Array(Metric.allCases), state: .unknown,
-                write: Metric.allCases.filter(queries.canWrite)))
+                write: Metric.allCases.filter(queries.canWrite), history: true, background: true))
     }
 
     @objc public func queryAggregated(_ invoke: Invoke) throws {
@@ -216,13 +234,7 @@ class HealthPlugin: Plugin {
 
     @objc public func deleteRecords(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(DeleteRecordsOptions.self)
-        queries.deleteRecords(args.records) { error in
-            if let error {
-                invoke.reject(error.localizedDescription)
-            } else {
-                invoke.resolve()
-            }
-        }
+        queries.deleteRecords(args.records, completion: finish(invoke))
     }
 
     @objc public func getSyncToken(_ invoke: Invoke) throws {
@@ -233,6 +245,38 @@ class HealthPlugin: Plugin {
     @objc public func getChanges(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(GetChangesOptions.self)
         queries.changes(since: args.token, completion: finish(invoke))
+    }
+
+    private func finish(_ invoke: Invoke) -> (Error?) -> Void {
+        { error in
+            if let error {
+                invoke.reject(error.localizedDescription)
+            } else {
+                invoke.resolve()
+            }
+        }
+    }
+
+    @objc public func startWatching(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(StartWatchingArgs.self)
+        observer.start(
+            id: args.channel.id, metrics: args.options.metrics,
+            onChange: { try? args.channel.send(HealthDataChanged(metrics: $0)) },
+            completion: finish(invoke))
+    }
+
+    @objc public func stopWatching(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(WatchRef.self)
+        observer.stop(id: UInt64(args.id)) { invoke.resolve() }
+    }
+
+    @objc public func enableBackgroundDelivery(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(BackgroundDeliveryOptions.self)
+        observer.enableBackgroundDelivery(args.metrics, completion: finish(invoke))
+    }
+
+    @objc public func disableBackgroundDelivery(_ invoke: Invoke) {
+        observer.disableBackgroundDelivery(completion: finish(invoke))
     }
 
     @objc public func openSettings(_ invoke: Invoke) {

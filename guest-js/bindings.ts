@@ -193,6 +193,11 @@ export interface Availability {
 	reason?: AvailabilityReason;
 }
 
+export interface BackgroundDeliveryOptions {
+	/** Any metric but `activitySummary` and `workoutRoutes`. */
+	metrics: Metric[];
+}
+
 /** Points at one record in the health store. */
 export interface RecordRef {
 	metric: Metric;
@@ -373,8 +378,9 @@ export interface HealthRecord {
 
 export interface GetChangesResponse {
 	/**
-	 * New and edited records. Store them by `id`, so that an edit replaces
-	 * what you have. A record that belongs to two of the metrics you follow
+	 * New and edited records. Store them by `id`: on Android an edited
+	 * record comes with the id it already had. HealthKit never edits, it
+	 * deletes a record and adds a new one. A record that belongs to two of the metrics you follow
 	 * is listed for each of them.
 	 */
 	changes: HealthRecord[];
@@ -410,6 +416,16 @@ export interface GetSyncTokenResponse {
 	 * restarts, but only on this device.
 	 */
 	token: string;
+}
+
+/** Says that there may be something new, not what. `getChanges` has that. */
+export interface HealthDataChanged {
+	/**
+	 * The metrics that changed. Health Connect does not say what a deleted
+	 * record was, so after a deletion on Android these are all the metrics
+	 * you follow.
+	 */
+	metrics: Metric[];
 }
 
 /** An app or device that wrote health records. */
@@ -506,6 +522,16 @@ export interface PermissionsRequest {
 	read: Metric[];
 	/** Metrics to write. Each one needs its `write-*` Cargo feature. */
 	write?: Metric[];
+	/**
+	 * Read further back than 30 days before the first permission on
+	 * Android. Needs the `history` Cargo feature.
+	 */
+	history?: boolean;
+	/**
+	 * Read while your app is in the background on Android. Needs the
+	 * `background` Cargo feature.
+	 */
+	background?: boolean;
 }
 
 /** Whether `granted` reflects real per-metric grants. */
@@ -529,6 +555,16 @@ export interface PermissionsResponse {
 	 * `state` is only about reading.
 	 */
 	write?: Metric[];
+	/**
+	 * Whether your app may read data from before the 30 days that Android
+	 * allows by default. Always true on iOS, which has no such limit.
+	 */
+	history?: boolean;
+	/**
+	 * Whether your app may read while it is in the background. Always true
+	 * on iOS, where it works as long as the device is unlocked.
+	 */
+	background?: boolean;
 }
 
 export interface QueryActivitySummaryResponse {
@@ -641,6 +677,15 @@ export interface RoutePoint {
 	horizontalAccuracy?: number;
 	/** Meters. */
 	verticalAccuracy?: number;
+}
+
+export interface WatchOptions {
+	/** Any metric but `activitySummary` and `workoutRoutes`. */
+	metrics: Metric[];
+}
+
+export interface WatchRef {
+	id: number;
 }
 
 /** Why `route` is there or not. */

@@ -59,6 +59,12 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::list_sources,
             commands::get_sync_token,
             commands::get_changes,
+            commands::start_watching,
+            commands::stop_watching,
+            #[cfg(feature = "background")]
+            commands::enable_background_delivery,
+            #[cfg(feature = "background")]
+            commands::disable_background_delivery,
             #[cfg(feature = "aggregated")]
             commands::query_aggregated,
             #[cfg(feature = "sleep")]

@@ -219,6 +219,12 @@ data class Availability (
 	val reason: AvailabilityReason? = null
 )
 
+@Serializable
+data class BackgroundDeliveryOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
+)
+
 /// Points at one record in the health store.
 @Serializable
 data class RecordRef (
@@ -436,8 +442,9 @@ data class HealthRecord (
 
 @Serializable
 data class GetChangesResponse (
-	/// New and edited records. Store them by `id`, so that an edit replaces
-	/// what you have. A record that belongs to two of the metrics you follow
+	/// New and edited records. Store them by `id`: on Android an edited
+	/// record comes with the id it already had. HealthKit never edits, it
+	/// deletes a record and adds a new one. A record that belongs to two of the metrics you follow
 	/// is listed for each of them.
 	val changes: List<HealthRecord>,
 	/// Ids of records that are gone. Handle these after `changes`. They can
@@ -466,6 +473,15 @@ data class GetSyncTokenResponse (
 	/// Marks this moment. Store it as it is, it stays valid when the app
 	/// restarts, but only on this device.
 	val token: String
+)
+
+/// Says that there may be something new, not what. `getChanges` has that.
+@Serializable
+data class HealthDataChanged (
+	/// The metrics that changed. Health Connect does not say what a deleted
+	/// record was, so after a deletion on Android these are all the metrics
+	/// you follow.
+	val metrics: List<Metric>
 )
 
 /// An app or device that wrote health records.
@@ -550,7 +566,13 @@ data class NewSample (
 data class PermissionsRequest (
 	val read: List<Metric>,
 	/// Metrics to write. Each one needs its `write-*` Cargo feature.
-	val write: List<Metric>? = null
+	val write: List<Metric>? = null,
+	/// Read further back than 30 days before the first permission on
+	/// Android. Needs the `history` Cargo feature.
+	val history: Boolean? = null,
+	/// Read while your app is in the background on Android. Needs the
+	/// `background` Cargo feature.
+	val background: Boolean? = null
 )
 
 /// Whether `granted` reflects real per-metric grants.
@@ -573,7 +595,13 @@ data class PermissionsResponse (
 	val state: PermissionAccuracy,
 	/// Metrics your app may write. Both platforms report this exactly,
 	/// `state` is only about reading.
-	val write: List<Metric>? = null
+	val write: List<Metric>? = null,
+	/// Whether your app may read data from before the 30 days that Android
+	/// allows by default. Always true on iOS, which has no such limit.
+	val history: Boolean? = null,
+	/// Whether your app may read while it is in the background. Always true
+	/// on iOS, where it works as long as the device is unlocked.
+	val background: Boolean? = null
 )
 
 @Serializable
@@ -689,6 +717,17 @@ data class RoutePoint (
 	val horizontalAccuracy: Double? = null,
 	/// Meters.
 	val verticalAccuracy: Double? = null
+)
+
+@Serializable
+data class WatchOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
+)
+
+@Serializable
+data class WatchRef (
+	val id: Long
 )
 
 /// Why `route` is there or not.
