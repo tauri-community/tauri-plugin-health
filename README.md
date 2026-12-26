@@ -24,8 +24,8 @@ The pictures show the [example app](#example-app) with its made-up sample data.
 ## Metrics
 
 Every metric has its own Cargo feature, and the feature decides which Android
-permission ends up in your manifest. The first nine are on by default. The
-others are off until you name them, so updating the plugin never makes your
+permission ends up in your manifest. Nine are on by default. The ones marked
+"off" stay off until you name them, so updating the plugin never makes your
 app ask for more health data.
 
 | Metric | Cargo feature | iOS reads | Android reads | Unit |
@@ -334,7 +334,7 @@ await listener.unregister();
 ```
 
 The event only says where to look. It can also come without news, and iOS sends
-one as soon as you start listening.
+one for each type of data as soon as you start listening.
 
 - **iOS** calls you when HealthKit reports a change.
 - **Android** has nothing like that. The plugin looks for changes when your app
@@ -348,7 +348,9 @@ await disableBackgroundDelivery();
 ```
 
 This needs the `background` Cargo feature and the entitlement from the
-[setup](#ios). It is remembered until you turn it off. Call
+[setup](#ios). Ask for permission to
+read the metrics first, otherwise it is rejected. It is remembered until you
+turn it off. Call
 `onHealthDataChanged` every time your page loads, it gets these updates too.
 The app then has about 20 seconds. HealthKit decides when to wake it: steps come
 at most once an hour, nothing is read while the iPhone is locked, and the user

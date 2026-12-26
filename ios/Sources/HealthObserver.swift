@@ -83,7 +83,17 @@ final class HealthObserver {
         id: UInt64, metrics: [Metric], onChange: @escaping ([Metric]) -> Void,
         completion: @escaping (Error?) -> Void
     ) {
-        // An observer for a type that the app never asked for only fails later.
+        requireAsked(metrics) { error in
+            if error == nil { self.watches[id] = self.observe(metrics, onChange: onChange) }
+            completion(error)
+        }
+    }
+
+    /// An observer for a type that the app never asked for only fails later,
+    /// and does not recover when the user allows it.
+    private func requireAsked(
+        _ metrics: [Metric], completion: @escaping (Error?) -> Void
+    ) {
         store.getRequestStatusForAuthorization(toShare: [], read: Self.types(of: metrics)) {
             status, error in
             DispatchQueue.main.async {
@@ -95,7 +105,6 @@ final class HealthObserver {
                             "permission not granted: ask for \(metrics.map(\.rawValue).joined(separator: ", ")) with requestPermissions first"
                         ))
                 } else {
-                    self.watches[id] = self.observe(metrics, onChange: onChange)
                     completion(nil)
                 }
             }
@@ -128,6 +137,18 @@ final class HealthObserver {
     }
 
     func enableBackgroundDelivery(
+        _ metrics: [Metric], completion: @escaping (Error?) -> Void
+    ) {
+        requireAsked(metrics) { error in
+            if let error {
+                completion(error)
+                return
+            }
+            self.replaceBackgroundDelivery(metrics, completion: completion)
+        }
+    }
+
+    private func replaceBackgroundDelivery(
         _ metrics: [Metric], completion: @escaping (Error?) -> Void
     ) {
         disableBackgroundDelivery { error in
