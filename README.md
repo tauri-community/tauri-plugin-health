@@ -29,7 +29,7 @@ app ask for more health data.
 | `workouts` | `workouts` | `HKWorkout` | `ExerciseSessionRecord` | |
 | `sleep` | `sleep` | `sleepAnalysis` | `SleepSessionRecord` | |
 | `flightsClimbed` | `flights-climbed` (off) | `flightsClimbed` | `FloorsClimbedRecord` | `count` |
-| `exerciseTime` | `exercise-time` (off) | `appleExerciseTime` | length of `ExerciseSessionRecord`s | `min` |
+| `exerciseTime` | `exercise-time` (off) | `appleExerciseTime` | `ExerciseSessionRecord` lengths | `min` |
 | `mindfulness` | `mindfulness` (off) | `mindfulSession` | `MindfulnessSessionRecord` | `min` |
 | `oxygenSaturation` | `oxygen-saturation` (off) | `oxygenSaturation` | `OxygenSaturationRecord` | `percent` |
 | `respiratoryRate` | `respiratory-rate` (off) | `respiratoryRate` | `RespiratoryRateRecord` | `breathsPerMinute` |
@@ -136,11 +136,12 @@ const { granted, state } = await requestPermissions({
   read: ['steps', 'sleep', 'heartRate', 'workouts'],
 });
 
-// Daily steps for the past week:
+// Daily steps for the past week, starting at midnight:
 const dayMs = 86_400_000;
+const midnight = new Date().setHours(0, 0, 0, 0);
 const { buckets } = await queryAggregated({
   metric: 'steps',
-  start: Date.now() - 7 * dayMs,
+  start: midnight - 6 * dayMs,
   end: Date.now(),
   bucket: 'day',
 });
@@ -257,12 +258,21 @@ series of samples, and those share one `id`.
 - **HRV is method-specific**: SDNN on iOS vs RMSSD on Android (see the
   banner up top) — baseline-relative comparisons only, never
   cross-platform.
-- **Averages computed by the plugin**: Health Connect has no aggregate for
-  HRV, oxygen saturation and respiratory rate. The plugin reads the raw
-  records and buckets them itself, with the same day and hour buckets.
+- **Buckets computed by the plugin**: Health Connect has no aggregate for HRV,
+  oxygen saturation, respiratory rate and mindfulness. The plugin reads the
+  raw records and buckets them itself.
+- **Android only adds up trusted sources.** Totals of steps, distance, active
+  calories, flights and exercise time only count apps on Health Connect's
+  priority list, also when you name the app in `sources`. An app gets on the
+  list when the user allows it to write that data, and can be moved under
+  Health Connect > Data sources and priority.
+- **Day buckets on Android count from `start`**, on iOS they begin at
+  midnight. Pass local midnight as `start` to get calendar days on both.
+- **Records at the edge of the range**: iOS returns sleep, workouts and heart
+  rate that overlap the range, Android those whose record starts inside it.
 - **`exerciseTime` is not the same number on both platforms.** iOS counts
-  Apple's exercise minutes, Android adds up the length of the recorded
-  exercise sessions.
+  Apple's exercise minutes, Android adds up the recorded exercise sessions
+  without their pauses.
 - **`mindfulness` on Android** needs a Health Connect version that supports
   mindfulness sessions. Without it, `queryAggregated` rejects and
   `requestPermissions` leaves the metric out of `granted`.

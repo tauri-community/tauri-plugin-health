@@ -92,6 +92,22 @@ class HealthBucketsTest {
     }
 
     @Test
+    fun `overlapping sessions count once and split across buckets`() {
+        val minute = 60_000L
+        val buckets = HealthBuckets.minutes(
+            listOf(
+                Span(5 * minute, 15 * minute),
+                Span(0, 10 * minute),
+                Span(2 * minute, 4 * minute),
+                Span(28 * minute, 33 * minute),
+            ),
+            listOf(Span(0, 30 * minute), Span(30 * minute, 60 * minute)),
+            HealthUnit.Min,
+        )
+        assertEquals(listOf(17.0, 3.0), buckets.map { it.value })
+    }
+
+    @Test
     fun `averages per bucket and leaves empty buckets out`() {
         val bounds = listOf(Span(0, 10), Span(10, 20), Span(20, 30))
         val buckets = HealthBuckets.average(

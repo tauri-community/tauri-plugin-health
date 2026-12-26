@@ -242,6 +242,11 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             )
         }
 
+        if (query.metric == Metric.Mindfulness) {
+            val sessions = mindfulSessions(healthClient, query, origins)
+            return HealthBuckets.minutes(sessions, bounds(), HealthMapping.unit(query.metric))
+        }
+
         query.bucketMinutes?.let {
             return groupByDuration(healthClient, query, origins, Duration.ofMinutes(it))
         }
@@ -381,7 +386,6 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         return packages.toList()
     }
 
-    @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun aggregateMetricsFor(metric: Metric) = when (metric) {
         Metric.Steps -> setOf(StepsRecord.COUNT_TOTAL)
         Metric.Distance -> setOf(DistanceRecord.DISTANCE_TOTAL)
@@ -399,10 +403,10 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         )
         Metric.FlightsClimbed -> setOf(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL)
         Metric.ExerciseTime -> setOf(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
-        Metric.Mindfulness -> setOf(MindfulnessSessionRecord.MINDFULNESS_DURATION_TOTAL)
-        // The first three are bucketed by hand above; the rest is rejected
+        // The first four are bucketed by hand above; the rest is rejected
         // by the Rust command before it reaches the bridge.
         Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
+        Metric.Mindfulness,
         Metric.Workouts, Metric.Sleep, Metric.ActivitySummary ->
             throw IllegalArgumentException("not an aggregatable metric: ${metric.string}")
     }
@@ -439,10 +443,32 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         return readings
     }
 
-    private fun Duration?.inMinutes(): Double = (this?.toMillis() ?: 0L) / 60_000.0
+    /**
+     * Mindfulness sessions cut to the range. connect-client declares a
+     * duration aggregate for them, but Android's Health Connect rejects it.
+     */
+    @OptIn(ExperimentalMindfulnessSessionApi::class)
+    private suspend fun mindfulSessions(
+        healthClient: HealthConnectClient,
+        query: AggregatedQuery,
+        origins: Set<DataOrigin>,
+    ): List<Span> {
+        val sessions = mutableListOf<Span>()
+        forEachRecord(
+            healthClient, MindfulnessSessionRecord::class,
+            rangeOf(query.start, query.end), origins,
+        ) {
+            sessions.add(
+                Span(
+                    maxOf(it.startTime.toEpochMilli(), query.start),
+                    minOf(it.endTime.toEpochMilli(), query.end),
+                ),
+            )
+        }
+        return sessions
+    }
 
     /** Builds one bucket; null when the bucket is empty. */
-    @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun bucketFor(
         metric: Metric,
         result: AggregationResult,
@@ -497,15 +523,12 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         )
         Metric.ExerciseTime -> AggregatedBucket(
             start, end,
-            value = result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL].inMinutes(),
-            unit = unit,
-        )
-        Metric.Mindfulness -> AggregatedBucket(
-            start, end,
-            value = result[MindfulnessSessionRecord.MINDFULNESS_DURATION_TOTAL].inMinutes(),
+            value = (result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.toMillis() ?: 0L) /
+                60_000.0,
             unit = unit,
         )
         Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
+        Metric.Mindfulness,
         Metric.Workouts, Metric.Sleep, Metric.ActivitySummary -> null
     }
 

@@ -66,9 +66,9 @@ export async function checkPermissions(): Promise<PermissionsResponse> {
  * {@link listSources}. `separateBySource` returns one bucket per source
  * instead of letting the platform merge them.
  *
- * Note: Health Connect has no native aggregate for HRV, oxygen saturation
- * and respiratory rate, so on Android the plugin reads the raw records and
- * buckets them itself (same bucket semantics).
+ * Note: Health Connect has no native aggregate for HRV, oxygen saturation,
+ * respiratory rate and mindfulness, so on Android the plugin reads the raw
+ * records and buckets them itself (same bucket semantics).
  */
 export async function queryAggregated(options: {
   metric: Like<AggregatableMetric>;

@@ -1,7 +1,7 @@
 // Bucket arithmetic that Health Connect does not do: calendar weeks and
-// months, and averages for the metrics it cannot aggregate (HRV, oxygen
-// saturation, respiratory rate). No Android or Health Connect types in
-// here, so it runs in plain JVM tests.
+// months, and buckets for the metrics it cannot aggregate (HRV, oxygen
+// saturation, respiratory rate, mindfulness). No Android or Health Connect
+// types in here, so it runs in plain JVM tests.
 
 package app.tauri.health
 
@@ -61,6 +61,28 @@ object HealthBuckets {
 
     private fun startOf(day: LocalDate, zone: ZoneId): Long =
         day.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /** Minutes of each bucket covered by at least one session. */
+    fun minutes(
+        sessions: List<Span>,
+        bounds: List<Span>,
+        unit: HealthUnit,
+    ): List<AggregatedBucket> {
+        val sorted = sessions.sortedBy { it.start }
+        return bounds.map { bucket ->
+            var covered = 0L
+            var reached = bucket.start
+            for (session in sorted) {
+                val from = maxOf(session.start, reached)
+                val to = minOf(session.end, bucket.end)
+                if (to > from) {
+                    covered += to - from
+                    reached = to
+                }
+            }
+            AggregatedBucket(bucket.start, bucket.end, value = covered / 60_000.0, unit = unit)
+        }
+    }
 
     /** Mean / min / max per bucket. Buckets without a reading are left out. */
     fun average(
