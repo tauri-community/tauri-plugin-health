@@ -8,6 +8,16 @@ use crate::Error;
 use crate::HealthExt;
 use crate::Result;
 
+/// For calls that can leave a permission screen open. Each one holds its thread
+/// until the user answers, and there are only as many async threads as cores.
+async fn waiting_for_the_user<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(call)
+        .await
+        .map_err(|e| Error::Io(std::io::Error::other(e)))?
+}
+
 #[command]
 pub(crate) async fn is_available<R: Runtime>(app: AppHandle<R>) -> Result<Availability> {
     app.health().is_available()
@@ -18,7 +28,7 @@ pub(crate) async fn request_permissions<R: Runtime>(
     app: AppHandle<R>,
     options: PermissionsRequest,
 ) -> Result<PermissionsResponse> {
-    app.health().request_permissions(options)
+    waiting_for_the_user(move || app.health().request_permissions(options)).await
 }
 
 #[command]
@@ -61,7 +71,7 @@ pub(crate) async fn query_workout_detail<R: Runtime>(
     app: AppHandle<R>,
     options: QueryWorkoutDetailOptions,
 ) -> Result<WorkoutDetail> {
-    app.health().query_workout_detail(options)
+    waiting_for_the_user(move || app.health().query_workout_detail(options)).await
 }
 
 #[cfg(feature = "heart-rate")]
