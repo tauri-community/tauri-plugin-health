@@ -36,8 +36,10 @@ impl<R: Runtime> Health<R> {
 
     pub fn request_permissions(
         &self,
-        options: RequestPermissionsOptions,
+        options: impl Into<PermissionsRequest>,
     ) -> crate::Result<PermissionsResponse> {
+        let options = options.into();
+        options.validate()?;
         self.0
             .run_mobile_plugin("requestPermissions", options)
             .map_err(Into::into)
@@ -111,6 +113,38 @@ impl<R: Runtime> Health<R> {
                 "activity rings only exist in HealthKit (iOS)",
             ))
         }
+    }
+
+    #[cfg(feature = "write-workouts")]
+    pub fn write_workout(&self, options: WriteWorkoutOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("writeWorkout", options)
+            .map_err(Into::into)
+    }
+
+    #[cfg(feature = "write-sleep")]
+    pub fn write_sleep_session(&self, options: WriteSleepSessionOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("writeSleepSession", options)
+            .map_err(Into::into)
+    }
+
+    #[cfg(feature = "write")]
+    pub fn write_samples(&self, options: WriteSamplesOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("writeSamples", options)
+            .map_err(Into::into)
+    }
+
+    #[cfg(feature = "write")]
+    pub fn delete_records(&self, options: DeleteRecordsOptions) -> crate::Result<()> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("deleteRecords", options)
+            .map_err(Into::into)
     }
 
     pub fn list_sources(&self, options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {

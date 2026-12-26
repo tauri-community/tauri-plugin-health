@@ -4,7 +4,8 @@
 //
 //  Tauri command entry points for HealthKit. The consumer app must carry
 //  the com.apple.developer.healthkit entitlement and an
-//  NSHealthShareUsageDescription Info.plist string — see the README.
+//  NSHealthShareUsageDescription Info.plist string, and an
+//  NSHealthUpdateUsageDescription when it writes — see the README.
 //
 //  Read-permission honesty: HealthKit hides read denials by design, so
 //  permission responses report state "unknown" and denied metrics simply
@@ -36,10 +37,20 @@ class HealthPlugin: Plugin {
                 reason: available ? nil : .healthDataUnavailable))
     }
 
+    /// Resolves or rejects with the outcome of a query.
+    private func finish<T: Encodable>(_ invoke: Invoke) -> (Result<T, Error>) -> Void {
+        { result in
+            switch result {
+            case .success(let value): invoke.resolve(value)
+            case .failure(let error): invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc public override func requestPermissions(_ invoke: Invoke) {
-        let args: RequestPermissionsOptions
+        let args: PermissionsRequest
         do {
-            args = try invoke.parseArgs(RequestPermissionsOptions.self)
+            args = try invoke.parseArgs(PermissionsRequest.self)
         } catch {
             invoke.reject(error.localizedDescription)
             return
@@ -48,11 +59,23 @@ class HealthPlugin: Plugin {
             invoke.reject("health data is not available on this device")
             return
         }
-        var types = Set<HKObjectType>()
-        for metric in args.read {
-            types.formUnion(metric.objectTypes)
+        let write = args.write ?? []
+        let read = Set(args.read.flatMap(\.objectTypes))
+        let share = HealthMapping.shareTypes(for: write)
+        if read.isEmpty && share.isEmpty {
+            invoke.reject(
+                "HealthKit cannot store " + write.map(\.rawValue).joined(separator: ", "))
+            return
         }
-        queries.store.requestAuthorization(toShare: nil, read: types) { ok, error in
+        // HealthKit ends the app when one of these is missing.
+        for (needed, key) in [
+            (!read.isEmpty, "NSHealthShareUsageDescription"),
+            (!share.isEmpty, "NSHealthUpdateUsageDescription"),
+        ] where needed && Bundle.main.object(forInfoDictionaryKey: key) == nil {
+            invoke.reject("\(key) is missing in the app's Info.plist")
+            return
+        }
+        queries.store.requestAuthorization(toShare: share, read: read) { ok, error in
             if let error {
                 invoke.reject(error.localizedDescription)
                 return
@@ -62,14 +85,20 @@ class HealthPlugin: Plugin {
                 return
             }
             // HealthKit cannot report read grants — echo the request.
-            invoke.resolve(PermissionsResponse(granted: args.read, state: .unknown))
+            invoke.resolve(
+                PermissionsResponse(
+                    granted: args.read, state: .unknown,
+                    write: write.filter(self.queries.canWrite)))
         }
     }
 
     @objc public override func checkPermissions(_ invoke: Invoke) {
         // Read grants are unknowable on iOS by design; report everything as
-        // potentially granted with state "unknown".
-        invoke.resolve(PermissionsResponse(granted: Array(Metric.allCases), state: .unknown))
+        // potentially granted with state "unknown". Write grants are exact.
+        invoke.resolve(
+            PermissionsResponse(
+                granted: Array(Metric.allCases), state: .unknown,
+                write: Metric.allCases.filter(queries.canWrite)))
     }
 
     @objc public func queryAggregated(_ invoke: Invoke) throws {
@@ -166,6 +195,32 @@ class HealthPlugin: Plugin {
                 invoke.resolve(ListSourcesResponse(sources: sources))
             case .failure(let error):
                 invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc public func writeWorkout(_ invoke: Invoke) throws {
+        queries.writeWorkout(
+            try invoke.parseArgs(WriteWorkoutOptions.self), completion: finish(invoke))
+    }
+
+    @objc public func writeSleepSession(_ invoke: Invoke) throws {
+        queries.writeSleepSession(
+            try invoke.parseArgs(WriteSleepSessionOptions.self), completion: finish(invoke))
+    }
+
+    @objc public func writeSamples(_ invoke: Invoke) throws {
+        queries.writeSamples(
+            try invoke.parseArgs(WriteSamplesOptions.self), completion: finish(invoke))
+    }
+
+    @objc public func deleteRecords(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(DeleteRecordsOptions.self)
+        queries.deleteRecords(args.records) { error in
+            if let error {
+                invoke.reject(error.localizedDescription)
+            } else {
+                invoke.resolve()
             }
         }
     }

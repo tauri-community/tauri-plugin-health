@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  ActivityType,
   Availability,
   Bucket,
+  HrvMeasure,
   ListSourcesResponse,
   Metric,
   PermissionsResponse,
@@ -10,7 +12,11 @@ import type {
   QueryHeartRateSamplesResponse,
   QuerySleepResponse,
   QueryWorkoutsResponse,
+  RecordingMethod,
+  RecordRef,
+  SleepStage,
   WorkoutDetail,
+  WriteResponse,
 } from './bindings';
 
 // All wire types are generated from the plugin's src/models.rs by typeshare
@@ -24,6 +30,12 @@ export type AggregatableMetric = Exclude<
   | Metric.Sleep
   | Metric.ActivitySummary
   | Metric.WorkoutRoutes
+>;
+
+/** Metrics an app can write, see {@link requestPermissions}. */
+export type WritableMetric = Exclude<
+  Metric,
+  Metric.ExerciseTime | Metric.ActivitySummary | Metric.WorkoutRoutes
 >;
 
 /**
@@ -47,11 +59,19 @@ export async function isAvailable(): Promise<Availability> {
  * - Android: launches the Health Connect grant flow.
  *
  * See {@link PermissionsResponse.state} for the accuracy contract.
+ *
+ * `write` is for apps that save data. Every metric in it needs its `write-*`
+ * Cargo feature, and on iOS the app needs an
+ * `NSHealthUpdateUsageDescription`. The metrics the user allowed are in
+ * {@link PermissionsResponse.write}.
  */
 export async function requestPermissions(options: {
-  read: Like<Metric>[];
+  read?: Like<Metric>[];
+  write?: Like<WritableMetric>[];
 }): Promise<PermissionsResponse> {
-  return await invoke('plugin:health|request_permissions', { options });
+  return await invoke('plugin:health|request_permissions', {
+    options: { ...options, read: options.read ?? [] },
+  });
 }
 
 /** Current grant state — see {@link PermissionsResponse.state}. */
@@ -171,6 +191,113 @@ export async function queryActivitySummary(options: {
   end: number;
 }): Promise<QueryActivitySummaryResponse> {
   return await invoke('plugin:health|query_activity_summary', { options });
+}
+
+/**
+ * Saves a workout. `calories` (active kcal) and `distanceMeters` become
+ * records of their own, so they also need write access to `activeCalories`
+ * and `distance`.
+ *
+ * Needs the `write-workouts` Cargo feature.
+ */
+export async function writeWorkout(options: {
+  activityType: Like<ActivityType>;
+  start: number;
+  end: number;
+  calories?: number;
+  distanceMeters?: number;
+  recordingMethod?: Like<RecordingMethod>;
+}): Promise<WriteResponse> {
+  return await invoke('plugin:health|write_workout', { options });
+}
+
+/**
+ * Saves a night or a nap. Stages must be in order, inside the session and
+ * without overlaps.
+ *
+ * HealthKit has no session record. On iOS every stage is saved as a sample,
+ * so the session reads back from the first stage to the last one, and the
+ * response lists one record per stage.
+ *
+ * Needs the `write-sleep` Cargo feature.
+ */
+export async function writeSleepSession(options: {
+  start: number;
+  end: number;
+  stages?: {
+    stage: Exclude<Like<SleepStage>, SleepStage.Unknown | 'unknown'>;
+    start: number;
+    end: number;
+  }[];
+  recordingMethod?: Like<RecordingMethod>;
+}): Promise<WriteResponse> {
+  return await invoke('plugin:health|write_sleep_session', { options });
+}
+
+/** A value for {@link writeSample} and {@link writeSamples}. */
+export type SampleToWrite = {
+  start: number;
+  recordingMethod?: Like<RecordingMethod>;
+} & (
+  | {
+      metric: Like<
+        | Metric.Steps
+        | Metric.Distance
+        | Metric.ActiveCalories
+        | Metric.TotalCalories
+        | Metric.FlightsClimbed
+      >;
+      value: number;
+      end: number;
+    }
+  | {
+      metric: Like<
+        | Metric.HeartRate
+        | Metric.RestingHeartRate
+        | Metric.OxygenSaturation
+        | Metric.RespiratoryRate
+      >;
+      value: number;
+      end?: number;
+    }
+  | {
+      metric: Like<Metric.HeartRateVariability>;
+      value: number;
+      end?: number;
+      /** HealthKit only takes `sdnn`, Health Connect only `rmssd`. */
+      measure: Like<HrvMeasure>;
+    }
+  | { metric: Like<Metric.Mindfulness>; end: number }
+);
+
+/**
+ * Saves one value, in the unit that {@link queryAggregated} reports for the
+ * metric. `totalCalories` is Android only.
+ *
+ * Needs the metric's `write-*` Cargo feature.
+ */
+export async function writeSample(
+  sample: SampleToWrite,
+): Promise<WriteResponse> {
+  return await writeSamples({ samples: [sample] });
+}
+
+/** Saves up to 1000 values at once, all of them or none. */
+export async function writeSamples(options: {
+  samples: SampleToWrite[];
+}): Promise<WriteResponse> {
+  return await invoke('plugin:health|write_samples', { options });
+}
+
+/**
+ * Deletes records that your app wrote, for example the `records` that a write
+ * returned. Records that no longer exist are skipped. Neither platform lets
+ * an app delete what another app wrote.
+ */
+export async function deleteRecords(options: {
+  records: (Omit<RecordRef, 'metric'> & { metric: Like<WritableMetric> })[];
+}): Promise<void> {
+  await invoke('plugin:health|delete_records', { options });
 }
 
 /** Opens the Health app (iOS) / Health Connect settings (Android). */

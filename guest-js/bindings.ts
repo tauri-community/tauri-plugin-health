@@ -193,6 +193,16 @@ export interface Availability {
 	reason?: AvailabilityReason;
 }
 
+/** Points at one record in the health store. */
+export interface RecordRef {
+	metric: Metric;
+	id: string;
+}
+
+export interface DeleteRecordsOptions {
+	records: RecordRef[];
+}
+
 /** Android only: what sort of device made a record. */
 export enum DeviceKind {
 	Watch = "watch",
@@ -293,6 +303,40 @@ export interface ListSourcesResponse {
 	sources: HealthSource[];
 }
 
+/** One value to save. */
+export interface NewSample {
+	metric: Metric;
+	/**
+	 * In the unit that `queryAggregated` reports for the metric. Leave it
+	 * out for `mindfulness`, which is a session from `start` to `end`.
+	 */
+	value?: number;
+	/** Epoch ms. */
+	start: number;
+	/**
+	 * Epoch ms. Needed for everything that adds up over time (steps,
+	 * distance, calories, flights, mindfulness), otherwise it is `start`.
+	 */
+	end?: number;
+	/**
+	 * Required for `heartRateVariability`: what `value` is. HealthKit only
+	 * stores SDNN and Health Connect only RMSSD, the other one is rejected.
+	 */
+	measure?: HrvMeasure;
+	/** Default `unknown`. */
+	recordingMethod?: RecordingMethod;
+}
+
+/**
+ * Everything `request_permissions` understands. A plain
+ * [`RequestPermissionsOptions`] converts into it.
+ */
+export interface PermissionsRequest {
+	read: Metric[];
+	/** Metrics to write. Each one needs its `write-*` Cargo feature. */
+	write?: Metric[];
+}
+
 /** Whether `granted` reflects real per-metric grants. */
 export enum PermissionAccuracy {
 	/** Android: the actual granted set from Health Connect. */
@@ -306,8 +350,14 @@ export enum PermissionAccuracy {
 }
 
 export interface PermissionsResponse {
+	/** Metrics your app may read, see `state`. */
 	granted: Metric[];
 	state: PermissionAccuracy;
+	/**
+	 * Metrics your app may write. Both platforms report this exactly,
+	 * `state` is only about reading.
+	 */
+	write?: Metric[];
 }
 
 export interface QueryActivitySummaryResponse {
@@ -564,5 +614,56 @@ export interface WorkoutDetail {
 	segments: WorkoutSegment[];
 	pauses: WorkoutPause[];
 	stats: WorkoutStats;
+}
+
+export interface WriteResponse {
+	/**
+	 * Every record that was saved, in the order you gave them. A workout
+	 * comes first, followed by its calories and distance. Keep them if you
+	 * may want to undo this with `deleteRecords`.
+	 */
+	records: RecordRef[];
+}
+
+export interface WriteSamplesOptions {
+	/** Up to 1000. Either all of them are saved or none. */
+	samples: NewSample[];
+}
+
+/** A night, or a nap, to save. */
+export interface WriteSleepSessionOptions {
+	/** Epoch ms. */
+	start: number;
+	/** Epoch ms. */
+	end: number;
+	/**
+	 * In order, inside the session and without overlaps. `unknown` is not
+	 * accepted, and an `id` is ignored. Leave the stages out when you only
+	 * know the start and the end.
+	 */
+	stages?: SleepStageSample[];
+	/** Default `unknown`. */
+	recordingMethod?: RecordingMethod;
+}
+
+/** A workout to save. */
+export interface WriteWorkoutOptions {
+	activityType: ActivityType;
+	/** Epoch ms. */
+	start: number;
+	/** Epoch ms. */
+	end: number;
+	/**
+	 * Active kcal. Saved as a record of its own, so your app must be
+	 * allowed to write `activeCalories` too.
+	 */
+	calories?: number;
+	/**
+	 * Saved as a record of its own, so your app must be allowed to write
+	 * `distance` too.
+	 */
+	distanceMeters?: number;
+	/** Default `unknown`. */
+	recordingMethod?: RecordingMethod;
 }
 

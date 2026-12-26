@@ -219,6 +219,18 @@ data class Availability (
 	val reason: AvailabilityReason? = null
 )
 
+/// Points at one record in the health store.
+@Serializable
+data class RecordRef (
+	val metric: Metric,
+	val id: String
+)
+
+@Serializable
+data class DeleteRecordsOptions (
+	val records: List<RecordRef>
+)
+
 /// Android only: what sort of device made a record.
 @Serializable
 enum class DeviceKind(val string: String) {
@@ -328,6 +340,34 @@ data class ListSourcesResponse (
 	val sources: List<HealthSource>
 )
 
+/// One value to save.
+@Serializable
+data class NewSample (
+	val metric: Metric,
+	/// In the unit that `queryAggregated` reports for the metric. Leave it
+	/// out for `mindfulness`, which is a session from `start` to `end`.
+	val value: Double? = null,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. Needed for everything that adds up over time (steps,
+	/// distance, calories, flights, mindfulness), otherwise it is `start`.
+	val end: Long? = null,
+	/// Required for `heartRateVariability`: what `value` is. HealthKit only
+	/// stores SDNN and Health Connect only RMSSD, the other one is rejected.
+	val measure: HrvMeasure? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// Everything `request_permissions` understands. A plain
+/// [`RequestPermissionsOptions`] converts into it.
+@Serializable
+data class PermissionsRequest (
+	val read: List<Metric>,
+	/// Metrics to write. Each one needs its `write-*` Cargo feature.
+	val write: List<Metric>? = null
+)
+
 /// Whether `granted` reflects real per-metric grants.
 @Serializable
 enum class PermissionAccuracy(val string: String) {
@@ -343,8 +383,12 @@ enum class PermissionAccuracy(val string: String) {
 
 @Serializable
 data class PermissionsResponse (
+	/// Metrics your app may read, see `state`.
 	val granted: List<Metric>,
-	val state: PermissionAccuracy
+	val state: PermissionAccuracy,
+	/// Metrics your app may write. Both platforms report this exactly,
+	/// `state` is only about reading.
+	val write: List<Metric>? = null
 )
 
 @Serializable
@@ -633,5 +677,52 @@ data class WorkoutDetail (
 	val segments: List<WorkoutSegment>,
 	val pauses: List<WorkoutPause>,
 	val stats: WorkoutStats
+)
+
+@Serializable
+data class WriteResponse (
+	/// Every record that was saved, in the order you gave them. A workout
+	/// comes first, followed by its calories and distance. Keep them if you
+	/// may want to undo this with `deleteRecords`.
+	val records: List<RecordRef>
+)
+
+@Serializable
+data class WriteSamplesOptions (
+	/// Up to 1000. Either all of them are saved or none.
+	val samples: List<NewSample>
+)
+
+/// A night, or a nap, to save.
+@Serializable
+data class WriteSleepSessionOptions (
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms.
+	val end: Long,
+	/// In order, inside the session and without overlaps. `unknown` is not
+	/// accepted, and an `id` is ignored. Leave the stages out when you only
+	/// know the start and the end.
+	val stages: List<SleepStageSample>? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// A workout to save.
+@Serializable
+data class WriteWorkoutOptions (
+	val activityType: ActivityType,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms.
+	val end: Long,
+	/// Active kcal. Saved as a record of its own, so your app must be
+	/// allowed to write `activeCalories` too.
+	val calories: Double? = null,
+	/// Saved as a record of its own, so your app must be allowed to write
+	/// `distance` too.
+	val distanceMeters: Double? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
 )
 

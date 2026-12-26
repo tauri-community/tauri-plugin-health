@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-write-sleep-session"
+description = "Enables the write_sleep_session command without any pre-configured scope."
+commands.allow = ["write_sleep_session"]
+
+[[permission]]
+identifier = "deny-write-sleep-session"
+description = "Denies the write_sleep_session command without any pre-configured scope."
+commands.deny = ["write_sleep_session"]

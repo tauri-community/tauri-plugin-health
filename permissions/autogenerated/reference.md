@@ -53,6 +53,32 @@ Denies the check_permissions command without any pre-configured scope.
 <tr>
 <td>
 
+`health:allow-delete-records`
+
+</td>
+<td>
+
+Enables the delete_records command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:deny-delete-records`
+
+</td>
+<td>
+
+Denies the delete_records command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `health:allow-is-available`
 
 </td>
@@ -306,6 +332,84 @@ Enables the request_permissions command without any pre-configured scope.
 <td>
 
 Denies the request_permissions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:allow-write-samples`
+
+</td>
+<td>
+
+Enables the write_samples command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:deny-write-samples`
+
+</td>
+<td>
+
+Denies the write_samples command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:allow-write-sleep-session`
+
+</td>
+<td>
+
+Enables the write_sleep_session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:deny-write-sleep-session`
+
+</td>
+<td>
+
+Denies the write_sleep_session command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:allow-write-workout`
+
+</td>
+<td>
+
+Enables the write_workout command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:deny-write-workout`
+
+</td>
+<td>
+
+Denies the write_workout command without any pre-configured scope.
 
 </td>
 </tr>

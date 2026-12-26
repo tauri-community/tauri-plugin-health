@@ -8,6 +8,7 @@
   } from '@sosweetham/tauri-plugin-health-api';
   import ActivityRings from './lib/ActivityRings.svelte';
   import MetricCard from './lib/MetricCard.svelte';
+  import SampleData from './lib/SampleData.svelte';
   import SleepTimeline from './lib/SleepTimeline.svelte';
   import StepsBySource from './lib/StepsBySource.svelte';
   import WorkoutsList from './lib/WorkoutsList.svelte';
@@ -102,7 +103,7 @@
 
     <div class="card">
       <h2>Permissions</h2>
-      <button onclick={askPermissions}>Request all permissions</button>
+      <button onclick={askPermissions}>Allow reading</button>
       <button onclick={() => openSettings()}>Open settings</button>
       {#if permissions}
         <p>
@@ -118,6 +119,8 @@
         <p class="error">{permissionError}</p>
       {/if}
     </div>
+
+    <SampleData platform={availability.platform} onchange={() => (refresh += 1)} />
 
     <div class="card presets">
       {#each ['today', '7d', '30d', '12w'] as p (p)}

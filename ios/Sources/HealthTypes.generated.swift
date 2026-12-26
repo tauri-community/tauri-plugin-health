@@ -210,6 +210,25 @@ public struct Availability: Codable {
 	}
 }
 
+/// Points at one record in the health store.
+public struct RecordRef: Codable {
+	public let metric: Metric
+	public let id: String
+
+	public init(metric: Metric, id: String) {
+		self.metric = metric
+		self.id = id
+	}
+}
+
+public struct DeleteRecordsOptions: Codable {
+	public let records: [RecordRef]
+
+	public init(records: [RecordRef]) {
+		self.records = records
+	}
+}
+
 /// Android only: what sort of device made a record.
 public enum DeviceKind: String, Codable {
 	case watch
@@ -337,6 +356,46 @@ public struct ListSourcesResponse: Codable {
 	}
 }
 
+/// One value to save.
+public struct NewSample: Codable {
+	public let metric: Metric
+	/// In the unit that `queryAggregated` reports for the metric. Leave it
+	/// out for `mindfulness`, which is a session from `start` to `end`.
+	public let value: Double?
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms. Needed for everything that adds up over time (steps,
+	/// distance, calories, flights, mindfulness), otherwise it is `start`.
+	public let end: Int64?
+	/// Required for `heartRateVariability`: what `value` is. HealthKit only
+	/// stores SDNN and Health Connect only RMSSD, the other one is rejected.
+	public let measure: HrvMeasure?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(metric: Metric, value: Double?, start: Int64, end: Int64?, measure: HrvMeasure?, recordingMethod: RecordingMethod?) {
+		self.metric = metric
+		self.value = value
+		self.start = start
+		self.end = end
+		self.measure = measure
+		self.recordingMethod = recordingMethod
+	}
+}
+
+/// Everything `request_permissions` understands. A plain
+/// [`RequestPermissionsOptions`] converts into it.
+public struct PermissionsRequest: Codable {
+	public let read: [Metric]
+	/// Metrics to write. Each one needs its `write-*` Cargo feature.
+	public let write: [Metric]?
+
+	public init(read: [Metric], write: [Metric]?) {
+		self.read = read
+		self.write = write
+	}
+}
+
 /// Whether `granted` reflects real per-metric grants.
 public enum PermissionAccuracy: String, Codable {
 	/// Android: the actual granted set from Health Connect.
@@ -348,12 +407,17 @@ public enum PermissionAccuracy: String, Codable {
 }
 
 public struct PermissionsResponse: Codable {
+	/// Metrics your app may read, see `state`.
 	public let granted: [Metric]
 	public let state: PermissionAccuracy
+	/// Metrics your app may write. Both platforms report this exactly,
+	/// `state` is only about reading.
+	public let write: [Metric]?
 
-	public init(granted: [Metric], state: PermissionAccuracy) {
+	public init(granted: [Metric], state: PermissionAccuracy, write: [Metric]?) {
 		self.granted = granted
 		self.state = state
+		self.write = write
 	}
 }
 
@@ -722,5 +786,72 @@ public struct WorkoutDetail: Codable {
 		self.segments = segments
 		self.pauses = pauses
 		self.stats = stats
+	}
+}
+
+public struct WriteResponse: Codable {
+	/// Every record that was saved, in the order you gave them. A workout
+	/// comes first, followed by its calories and distance. Keep them if you
+	/// may want to undo this with `deleteRecords`.
+	public let records: [RecordRef]
+
+	public init(records: [RecordRef]) {
+		self.records = records
+	}
+}
+
+public struct WriteSamplesOptions: Codable {
+	/// Up to 1000. Either all of them are saved or none.
+	public let samples: [NewSample]
+
+	public init(samples: [NewSample]) {
+		self.samples = samples
+	}
+}
+
+/// A night, or a nap, to save.
+public struct WriteSleepSessionOptions: Codable {
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms.
+	public let end: Int64
+	/// In order, inside the session and without overlaps. `unknown` is not
+	/// accepted, and an `id` is ignored. Leave the stages out when you only
+	/// know the start and the end.
+	public let stages: [SleepStageSample]?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(start: Int64, end: Int64, stages: [SleepStageSample]?, recordingMethod: RecordingMethod?) {
+		self.start = start
+		self.end = end
+		self.stages = stages
+		self.recordingMethod = recordingMethod
+	}
+}
+
+/// A workout to save.
+public struct WriteWorkoutOptions: Codable {
+	public let activityType: ActivityType
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms.
+	public let end: Int64
+	/// Active kcal. Saved as a record of its own, so your app must be
+	/// allowed to write `activeCalories` too.
+	public let calories: Double?
+	/// Saved as a record of its own, so your app must be allowed to write
+	/// `distance` too.
+	public let distanceMeters: Double?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(activityType: ActivityType, start: Int64, end: Int64, calories: Double?, distanceMeters: Double?, recordingMethod: RecordingMethod?) {
+		self.activityType = activityType
+		self.start = start
+		self.end = end
+		self.calories = calories
+		self.distanceMeters = distanceMeters
+		self.recordingMethod = recordingMethod
 	}
 }

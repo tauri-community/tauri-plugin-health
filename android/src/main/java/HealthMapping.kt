@@ -61,6 +61,12 @@ object HealthMapping {
         else -> recordType(metric)?.let { HealthPermission.getReadPermission(it) }
     }
 
+    /** Null when apps cannot write the metric. */
+    fun writePermission(metric: Metric): String? = when (metric) {
+        Metric.ExerciseTime, Metric.WorkoutRoutes, Metric.ActivitySummary -> null
+        else -> recordType(metric)?.let { HealthPermission.getWritePermission(it) }
+    }
+
     /** Wire unit per aggregatable metric. */
     fun unit(metric: Metric): HealthUnit = when (metric) {
         Metric.Steps -> HealthUnit.Count
@@ -110,6 +116,18 @@ object HealthMapping {
         else -> SleepStage.Unknown
     }
 
+    /** The stage to write, reads back as the same one. */
+    fun rawSleepStage(stage: SleepStage): Int = when (stage) {
+        SleepStage.Awake -> SleepSessionRecord.STAGE_TYPE_AWAKE
+        SleepStage.InBed -> SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED
+        SleepStage.Light -> SleepSessionRecord.STAGE_TYPE_LIGHT
+        SleepStage.Deep -> SleepSessionRecord.STAGE_TYPE_DEEP
+        SleepStage.Rem -> SleepSessionRecord.STAGE_TYPE_REM
+        SleepStage.Asleep -> SleepSessionRecord.STAGE_TYPE_SLEEPING
+        SleepStage.OutOfBed -> SleepSessionRecord.STAGE_TYPE_OUT_OF_BED
+        SleepStage.Unknown -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
+    }
+
     /** Common EXERCISE_TYPE_* values → wire activity types. */
     fun exerciseType(type: Int): ActivityType = when (type) {
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
@@ -138,6 +156,30 @@ object HealthMapping {
         ExerciseSessionRecord.EXERCISE_TYPE_GOLF -> ActivityType.Golf
         ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> ActivityType.Core
         else -> ActivityType.Other
+    }
+
+    /** The type to write. All but crossTraining read back as the same one. */
+    fun rawExerciseType(type: ActivityType): Int = when (type) {
+        ActivityType.Running -> ExerciseSessionRecord.EXERCISE_TYPE_RUNNING
+        ActivityType.Walking -> ExerciseSessionRecord.EXERCISE_TYPE_WALKING
+        ActivityType.Cycling -> ExerciseSessionRecord.EXERCISE_TYPE_BIKING
+        ActivityType.Swimming -> ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL
+        ActivityType.Strength -> ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        ActivityType.Hiit -> ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING
+        ActivityType.Yoga -> ExerciseSessionRecord.EXERCISE_TYPE_YOGA
+        ActivityType.Hiking -> ExerciseSessionRecord.EXERCISE_TYPE_HIKING
+        ActivityType.Elliptical -> ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL
+        ActivityType.Rowing -> ExerciseSessionRecord.EXERCISE_TYPE_ROWING
+        ActivityType.Tennis -> ExerciseSessionRecord.EXERCISE_TYPE_TENNIS
+        ActivityType.Basketball -> ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL
+        ActivityType.Soccer -> ExerciseSessionRecord.EXERCISE_TYPE_SOCCER
+        ActivityType.Dance -> ExerciseSessionRecord.EXERCISE_TYPE_DANCING
+        ActivityType.Pilates -> ExerciseSessionRecord.EXERCISE_TYPE_PILATES
+        ActivityType.Stairs -> ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING
+        ActivityType.Golf -> ExerciseSessionRecord.EXERCISE_TYPE_GOLF
+        ActivityType.Core -> ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS
+        ActivityType.CrossTraining, ActivityType.Other ->
+            ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
     }
 
     fun laps(laps: List<ExerciseLap>): List<WorkoutLap> = laps.map {

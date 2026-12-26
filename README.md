@@ -1,6 +1,7 @@
 # tauri-plugin-health
 
-Read-only health & fitness data for [Tauri 2](https://tauri.app) apps:
+Health & fitness data for [Tauri 2](https://tauri.app) apps. Read-only unless
+you turn on [writing](#writing), metric by metric.
 
 - **iOS** — Apple **HealthKit**
 - **Android** — **Health Connect** (`androidx.health.connect`), Google Fit's
@@ -98,8 +99,12 @@ After `tauri ios init`:
    ```
 3. Enable the HealthKit capability for your App ID if signing complains.
 
-The iOS **simulator** supports HealthKit but starts empty — add samples
-manually in the Health app (Browse → metric → Add Data).
+The iOS **simulator** supports HealthKit but starts empty. Add samples in the
+Health app (Browse → metric → Add Data), or run the example app and tap
+"Fill with sample data".
+
+Only if your app writes: add an `NSHealthUpdateUsageDescription` string next to
+the other one. Without it, asking for write access is rejected.
 
 ### Android
 
@@ -245,6 +250,77 @@ This needs the `activity-summary` Cargo feature and `'activitySummary'` in
 `requestPermissions`. Health Connect has no rings, so the command rejects on
 Android.
 
+### Writing
+
+Writing is off until you turn it on. An app that only reads needs no write
+permission, no extra usage string and gets no write entries in its manifest.
+
+Each metric has a `write-*` Cargo feature. These are separate from the ones
+for reading, so an app can write workouts without reading any:
+
+```toml
+tauri-plugin-health = { path = "...", features = ["write-workouts", "write-active-calories", "write-distance"] }
+```
+
+They are called `write-steps`, `write-distance`, `write-active-calories`,
+`write-total-calories` (Android only), `write-heart-rate`,
+`write-resting-heart-rate`, `write-hrv`, `write-sleep`, `write-workouts`,
+`write-flights-climbed`, `write-mindfulness`, `write-oxygen-saturation` and
+`write-respiratory-rate`. `write-all` turns on all of them, `all` only covers
+reading. On iOS you also need the `NSHealthUpdateUsageDescription` from the
+[setup](#ios).
+
+```ts
+import {
+  requestPermissions, writeWorkout, writeSleepSession, writeSample, deleteRecords,
+} from '@sosweetham/tauri-plugin-health-api';
+
+const { write } = await requestPermissions({
+  read: ['steps'],
+  write: ['workouts', 'activeCalories', 'distance'],
+});
+// `write` lists what the user allowed. It is exact on both platforms.
+
+const { records } = await writeWorkout({
+  activityType: 'running',
+  start, end,
+  calories: 340,         // needs write access to activeCalories
+  distanceMeters: 5600,  // needs write access to distance
+});
+
+await writeSleepSession({
+  start: bedtime, end: wakeUp,
+  stages: [
+    { stage: 'light', start: bedtime, end: bedtime + 40 * 60_000 },
+    { stage: 'deep', start: bedtime + 40 * 60_000, end: wakeUp },
+  ],
+});
+
+await writeSample({ metric: 'steps', value: 1200, start, end });
+await writeSample({ metric: 'heartRate', value: 62, start: Date.now() });
+
+// Undo the workout, with its calories and distance:
+await deleteRecords({ records });
+```
+
+`writeSamples` saves up to 1000 values in one go, all of them or none. Values
+use the unit from the [metrics table](#metrics).
+
+- Pass `recordingMethod: 'manual'` for something the user typed in. iOS keeps
+  only that one and reads the others back as `unknown`.
+- `heartRateVariability` needs a `measure`. HealthKit stores `sdnn`, Health
+  Connect stores `rmssd`, and the other one is rejected.
+- `mindfulness` has no `value`, only `start` and `end`.
+- Health Connect stores heart rate as whole beats, does not accept records
+  that start in the future, and has no cross training: that becomes `other`.
+- HealthKit has no sleep session. Every stage is saved as a sample, so the
+  session reads back from the first stage to the last. `outOfBed` becomes
+  `awake`, and before iOS 16 every sleep stage becomes `asleep`.
+- HealthKit files the distance of a ride or a swim under cycling or swimming.
+  It shows up in the workout, not in the `distance` metric, which is walking
+  and running.
+- Neither platform lets an app change or delete the records of another app.
+
 ### Which record is this?
 
 Sleep sessions, workouts and heart-rate samples say where they came from, so
@@ -336,8 +412,8 @@ variant in `models.rs` surfaces as a compile error in the Kotlin/Swift
 ## Example app
 
 `examples/tauri-app` — Svelte 5 demo with availability banner, permission
-flow, Today/7d/30d presets, bar charts per metric, a sleep-stage timeline,
-and a workouts list.
+flow, a button that writes a month of sample data, Today/7d/30d presets, bar
+charts per metric, a sleep-stage timeline, and a workouts list.
 
 ```bash
 cd examples/tauri-app

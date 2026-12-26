@@ -61,6 +61,45 @@ impl Metric {
             Metric::Workouts | Metric::Sleep | Metric::ActivitySummary | Metric::WorkoutRoutes
         )
     }
+
+    /// The Cargo feature that lets an app write this metric, and whether it
+    /// is on. `None` for metrics that no app can write.
+    fn write_feature(self) -> Option<(&'static str, bool)> {
+        macro_rules! feature {
+            ($name:literal) => {
+                Some(($name, cfg!(feature = $name)))
+            };
+        }
+        match self {
+            Metric::Steps => feature!("write-steps"),
+            Metric::Distance => feature!("write-distance"),
+            Metric::ActiveCalories => feature!("write-active-calories"),
+            Metric::TotalCalories => feature!("write-total-calories"),
+            Metric::HeartRate => feature!("write-heart-rate"),
+            Metric::RestingHeartRate => feature!("write-resting-heart-rate"),
+            Metric::HeartRateVariability => feature!("write-hrv"),
+            Metric::Workouts => feature!("write-workouts"),
+            Metric::Sleep => feature!("write-sleep"),
+            Metric::FlightsClimbed => feature!("write-flights-climbed"),
+            Metric::Mindfulness => feature!("write-mindfulness"),
+            Metric::OxygenSaturation => feature!("write-oxygen-saturation"),
+            Metric::RespiratoryRate => feature!("write-respiratory-rate"),
+            Metric::ExerciseTime | Metric::ActivitySummary | Metric::WorkoutRoutes => None,
+        }
+    }
+
+    /// Fails when this app was built without the right to write the metric.
+    fn check_writable(self) -> crate::Result<()> {
+        match self.write_feature() {
+            Some((_, true)) => Ok(()),
+            Some((name, false)) => Err(crate::Error::InvalidArgs(format!(
+                "writing {self:?} needs the `{name}` Cargo feature of tauri-plugin-health"
+            ))),
+            None => Err(crate::Error::InvalidArgs(format!(
+                "{self:?} cannot be written"
+            ))),
+        }
+    }
 }
 
 /// Bucket size for aggregated queries (device-local calendar alignment).
@@ -148,6 +187,37 @@ pub struct RequestPermissionsOptions {
     pub read: Vec<Metric>,
 }
 
+/// Everything `request_permissions` understands. A plain
+/// [`RequestPermissionsOptions`] converts into it.
+#[typeshare]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionsRequest {
+    pub read: Vec<Metric>,
+    /// Metrics to write. Each one needs its `write-*` Cargo feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<Vec<Metric>>,
+}
+
+impl From<RequestPermissionsOptions> for PermissionsRequest {
+    fn from(options: RequestPermissionsOptions) -> Self {
+        Self {
+            read: options.read,
+            ..Default::default()
+        }
+    }
+}
+
+impl PermissionsRequest {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        let write = self.write.as_deref().unwrap_or_default();
+        if self.read.is_empty() && write.is_empty() {
+            return Err(crate::Error::InvalidArgs("no metrics in request".into()));
+        }
+        write.iter().try_for_each(|metric| metric.check_writable())
+    }
+}
+
 /// Whether `granted` reflects real per-metric grants.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,8 +235,13 @@ pub enum PermissionAccuracy {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionsResponse {
+    /// Metrics your app may read, see `state`.
     pub granted: Vec<Metric>,
     pub state: PermissionAccuracy,
+    /// Metrics your app may write. Both platforms report this exactly,
+    /// `state` is only about reading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<Vec<Metric>>,
 }
 
 #[typeshare]
@@ -819,6 +894,243 @@ pub struct QueryActivitySummaryResponse {
     pub summaries: Vec<ActivitySummary>,
 }
 
+/// A workout to save.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteWorkoutOptions {
+    pub activity_type: ActivityType,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Active kcal. Saved as a record of its own, so your app must be
+    /// allowed to write `activeCalories` too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calories: Option<f64>,
+    /// Saved as a record of its own, so your app must be allowed to write
+    /// `distance` too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_meters: Option<f64>,
+    /// Default `unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
+}
+
+/// A night, or a nap, to save.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteSleepSessionOptions {
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// In order, inside the session and without overlaps. `unknown` is not
+    /// accepted, and an `id` is ignored. Leave the stages out when you only
+    /// know the start and the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stages: Option<Vec<SleepStageSample>>,
+    /// Default `unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
+}
+
+/// One value to save.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewSample {
+    pub metric: Metric,
+    /// In the unit that `queryAggregated` reports for the metric. Leave it
+    /// out for `mindfulness`, which is a session from `start` to `end`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch ms. Needed for everything that adds up over time (steps,
+    /// distance, calories, flights, mindfulness), otherwise it is `start`.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<i64>,
+    /// Required for `heartRateVariability`: what `value` is. HealthKit only
+    /// stores SDNN and Health Connect only RMSSD, the other one is rejected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<HrvMeasure>,
+    /// Default `unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteSamplesOptions {
+    /// Up to 1000. Either all of them are saved or none.
+    pub samples: Vec<NewSample>,
+}
+
+/// Points at one record in the health store.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRef {
+    pub metric: Metric,
+    pub id: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteResponse {
+    /// Every record that was saved, in the order you gave them. A workout
+    /// comes first, followed by its calories and distance. Keep them if you
+    /// may want to undo this with `deleteRecords`.
+    pub records: Vec<RecordRef>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteRecordsOptions {
+    pub records: Vec<RecordRef>,
+}
+
+/// Checks shared by both platforms, run before the native bridge. HealthKit
+/// ends the app when it is handed a sample that makes no sense.
+#[cfg_attr(not(feature = "write-all"), allow(dead_code))]
+mod write_checks {
+    use super::*;
+    use crate::{Error, Result};
+
+    /// Health Connect takes no more than this in one request.
+    const MAX_SAMPLES: usize = 1000;
+
+    fn invalid<T>(message: impl Into<String>) -> Result<T> {
+        Err(Error::InvalidArgs(message.into()))
+    }
+
+    fn amount(name: &str, value: f64) -> Result<()> {
+        if value.is_finite() && value >= 0.0 {
+            Ok(())
+        } else {
+            invalid(format!("{name} must be 0 or more, got {value}"))
+        }
+    }
+
+    fn after(start: i64, end: i64) -> Result<()> {
+        if start < end {
+            Ok(())
+        } else {
+            invalid("`end` must be after `start`")
+        }
+    }
+
+    impl WriteWorkoutOptions {
+        pub(crate) fn validate(&self) -> Result<()> {
+            Metric::Workouts.check_writable()?;
+            after(self.start, self.end)?;
+            if let Some(calories) = self.calories {
+                Metric::ActiveCalories.check_writable()?;
+                amount("calories", calories)?;
+            }
+            if let Some(distance) = self.distance_meters {
+                Metric::Distance.check_writable()?;
+                amount("distanceMeters", distance)?;
+            }
+            Ok(())
+        }
+    }
+
+    impl WriteSleepSessionOptions {
+        pub(crate) fn validate(&self) -> Result<()> {
+            Metric::Sleep.check_writable()?;
+            after(self.start, self.end)?;
+            let mut from = self.start;
+            for stage in self.stages.iter().flatten() {
+                after(stage.start, stage.end)?;
+                if stage.stage == SleepStage::Unknown {
+                    return invalid("a sleep stage to write cannot be `unknown`");
+                }
+                if stage.start < from || stage.end > self.end {
+                    return invalid(
+                        "sleep stages must be in order, inside the session and must not overlap",
+                    );
+                }
+                from = stage.end;
+            }
+            Ok(())
+        }
+    }
+
+    impl WriteSamplesOptions {
+        pub(crate) fn validate(&self) -> Result<()> {
+            if self.samples.is_empty() || self.samples.len() > MAX_SAMPLES {
+                return invalid(format!(
+                    "1 to {MAX_SAMPLES} samples per call, got {}",
+                    self.samples.len()
+                ));
+            }
+            self.samples.iter().try_for_each(NewSample::validate)
+        }
+    }
+
+    impl NewSample {
+        fn validate(&self) -> Result<()> {
+            match self.metric {
+                Metric::Workouts => return invalid("use writeWorkout for workouts"),
+                Metric::Sleep => return invalid("use writeSleepSession for sleep"),
+                metric => metric.check_writable()?,
+            }
+            match (self.metric, self.value) {
+                (Metric::Mindfulness, None) => {}
+                (Metric::Mindfulness, Some(_)) => {
+                    return invalid("mindfulness has no value, it lasts from `start` to `end`")
+                }
+                (metric, None) => return invalid(format!("{metric:?} needs a value")),
+                (Metric::OxygenSaturation, Some(value)) if value > 100.0 => {
+                    return invalid(format!("oxygen saturation is 0 to 100 percent, got {value}"))
+                }
+                (metric, Some(value)) => amount(&format!("{metric:?}"), value)?,
+            }
+            if self.metric == Metric::HeartRateVariability && self.measure.is_none() {
+                return invalid("heartRateVariability needs `measure`: 'sdnn' or 'rmssd'");
+            }
+            let over_time = matches!(
+                self.metric,
+                Metric::Steps
+                    | Metric::Distance
+                    | Metric::ActiveCalories
+                    | Metric::TotalCalories
+                    | Metric::FlightsClimbed
+                    | Metric::Mindfulness
+            );
+            match self.end {
+                None if over_time => invalid(format!("{:?} needs an `end`", self.metric)),
+                Some(end) if over_time => after(self.start, end),
+                Some(end) if end < self.start => invalid("`end` must not be before `start`"),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl DeleteRecordsOptions {
+        pub(crate) fn validate(&self) -> Result<()> {
+            if self.records.is_empty() {
+                return invalid("no records to delete");
+            }
+            self.records
+                .iter()
+                .try_for_each(|record| record.metric.check_writable())
+        }
+    }
+}
+
 #[cfg(all(test, feature = "aggregated"))]
 mod tests {
     use super::*;
@@ -886,5 +1198,154 @@ mod tests {
         let mut query = steps(1);
         query.metric = Metric::Sleep;
         assert!(query.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn plain_requests_ask_for_no_write_access() {
+        let request: PermissionsRequest = RequestPermissionsOptions {
+            read: vec![Metric::Steps],
+        }
+        .into();
+        assert!(request.validate().is_ok());
+        assert_eq!(request.write, None);
+    }
+
+    #[test]
+    fn empty_requests_are_rejected() {
+        assert!(PermissionsRequest::default().validate().is_err());
+    }
+
+    #[test]
+    fn some_metrics_can_never_be_written() {
+        for metric in [
+            Metric::ExerciseTime,
+            Metric::ActivitySummary,
+            Metric::WorkoutRoutes,
+        ] {
+            assert!(metric.check_writable().is_err(), "{metric:?}");
+        }
+    }
+
+    #[cfg(not(feature = "write-steps"))]
+    #[test]
+    fn writing_needs_the_cargo_feature() {
+        let request = PermissionsRequest {
+            write: Some(vec![Metric::Steps]),
+            ..Default::default()
+        };
+        let error = request.validate().unwrap_err().to_string();
+        assert!(error.contains("`write-steps`"), "{error}");
+    }
+}
+
+#[cfg(all(test, feature = "write-all"))]
+mod write_tests {
+    use super::*;
+
+    fn sample(metric: Metric, value: Option<f64>, end: Option<i64>) -> WriteSamplesOptions {
+        WriteSamplesOptions {
+            samples: vec![NewSample {
+                metric,
+                value,
+                start: 1000,
+                end,
+                measure: None,
+                recording_method: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn samples_are_checked() {
+        let ok = |m, v, e| sample(m, v, e).validate().is_ok();
+        assert!(ok(Metric::Steps, Some(100.0), Some(2000)));
+        assert!(!ok(Metric::Steps, Some(100.0), None));
+        assert!(!ok(Metric::Steps, Some(100.0), Some(1000)));
+        assert!(!ok(Metric::Steps, None, Some(2000)));
+        assert!(!ok(Metric::Steps, Some(-1.0), Some(2000)));
+        assert!(!ok(Metric::Steps, Some(f64::NAN), Some(2000)));
+        assert!(ok(Metric::HeartRate, Some(60.0), None));
+        assert!(!ok(Metric::HeartRate, Some(60.0), Some(999)));
+        assert!(ok(Metric::OxygenSaturation, Some(97.0), None));
+        assert!(!ok(Metric::OxygenSaturation, Some(101.0), None));
+        assert!(ok(Metric::Mindfulness, None, Some(2000)));
+        assert!(!ok(Metric::Mindfulness, Some(1.0), Some(2000)));
+        assert!(!ok(Metric::Sleep, Some(1.0), Some(2000)));
+        assert!(!ok(Metric::ExerciseTime, Some(1.0), Some(2000)));
+    }
+
+    #[test]
+    fn hrv_needs_its_measure() {
+        let mut options = sample(Metric::HeartRateVariability, Some(50.0), None);
+        assert!(options.validate().is_err());
+        options.samples[0].measure = Some(HrvMeasure::Rmssd);
+        assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn sample_batches_are_bounded() {
+        let mut options = sample(Metric::HeartRate, Some(60.0), None);
+        options.samples = vec![options.samples[0].clone(); 1000];
+        assert!(options.validate().is_ok());
+        options.samples.push(options.samples[0].clone());
+        assert!(options.validate().is_err());
+        options.samples.clear();
+        assert!(options.validate().is_err());
+    }
+
+    fn night(stages: &[(SleepStage, i64, i64)]) -> crate::Result<()> {
+        WriteSleepSessionOptions {
+            start: 0,
+            end: 100,
+            stages: Some(
+                stages
+                    .iter()
+                    .map(|&(stage, start, end)| SleepStageSample {
+                        stage,
+                        start,
+                        end,
+                        id: None,
+                    })
+                    .collect(),
+            ),
+            recording_method: None,
+        }
+        .validate()
+    }
+
+    #[test]
+    fn sleep_stages_must_fit_the_session() {
+        use SleepStage::*;
+        assert!(night(&[]).is_ok());
+        assert!(night(&[(Light, 0, 40), (Deep, 40, 60), (Rem, 70, 100)]).is_ok());
+        assert!(night(&[(Light, 0, 40), (Deep, 30, 60)]).is_err());
+        assert!(night(&[(Deep, 50, 60), (Light, 0, 40)]).is_err());
+        assert!(night(&[(Light, 0, 101)]).is_err());
+        assert!(night(&[(Light, -1, 10)]).is_err());
+        assert!(night(&[(Unknown, 0, 10)]).is_err());
+    }
+
+    #[test]
+    fn workouts_are_checked() {
+        let workout = |end, calories| {
+            WriteWorkoutOptions {
+                activity_type: ActivityType::Running,
+                start: 0,
+                end,
+                calories,
+                distance_meters: None,
+                recording_method: None,
+            }
+            .validate()
+        };
+        assert!(workout(10, None).is_ok());
+        assert!(workout(10, Some(120.0)).is_ok());
+        assert!(workout(0, None).is_err());
+        assert!(workout(10, Some(f64::INFINITY)).is_err());
     }
 }

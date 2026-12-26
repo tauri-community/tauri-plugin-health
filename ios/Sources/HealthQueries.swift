@@ -18,7 +18,7 @@ import HealthKit
 final class HealthQueries {
     let store = HKHealthStore()
 
-    private static func date(_ ms: Int64) -> Date {
+    static func date(_ ms: Int64) -> Date {
         Date(timeIntervalSince1970: Double(ms) / 1000)
     }
 

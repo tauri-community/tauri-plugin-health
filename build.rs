@@ -22,6 +22,12 @@ fn main() {
     commands.push("query_heart_rate_samples");
     #[cfg(feature = "activity-summary")]
     commands.push("query_activity_summary");
+    #[cfg(feature = "write-workouts")]
+    commands.push("write_workout");
+    #[cfg(feature = "write-sleep")]
+    commands.push("write_sleep_session");
+    #[cfg(feature = "write")]
+    commands.extend(["write_samples", "delete_records"]);
 
     // ── 2. Generate permissions/default.toml ──
     #[allow(unused_mut)]
@@ -44,6 +50,12 @@ fn main() {
     perms.push("allow-query-heart-rate-samples");
     #[cfg(feature = "activity-summary")]
     perms.push("allow-query-activity-summary");
+    #[cfg(feature = "write-workouts")]
+    perms.push("allow-write-workout");
+    #[cfg(feature = "write-sleep")]
+    perms.push("allow-write-sleep-session");
+    #[cfg(feature = "write")]
+    perms.extend(["allow-write-samples", "allow-delete-records"]);
 
     let perms_toml = format!(
         r#""$schema" = "schemas/schema.json"
@@ -111,6 +123,26 @@ permissions = [
 
     #[cfg(feature = "workout-routes")]
     android_perms.push("android.permission.health.READ_EXERCISE_ROUTES");
+
+    for (enabled, permission) in [
+        (cfg!(feature = "write-steps"), "android.permission.health.WRITE_STEPS"),
+        (cfg!(feature = "write-distance"), "android.permission.health.WRITE_DISTANCE"),
+        (cfg!(feature = "write-active-calories"), "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED"),
+        (cfg!(feature = "write-total-calories"), "android.permission.health.WRITE_TOTAL_CALORIES_BURNED"),
+        (cfg!(feature = "write-heart-rate"), "android.permission.health.WRITE_HEART_RATE"),
+        (cfg!(feature = "write-resting-heart-rate"), "android.permission.health.WRITE_RESTING_HEART_RATE"),
+        (cfg!(feature = "write-hrv"), "android.permission.health.WRITE_HEART_RATE_VARIABILITY"),
+        (cfg!(feature = "write-workouts"), "android.permission.health.WRITE_EXERCISE"),
+        (cfg!(feature = "write-sleep"), "android.permission.health.WRITE_SLEEP"),
+        (cfg!(feature = "write-flights-climbed"), "android.permission.health.WRITE_FLOORS_CLIMBED"),
+        (cfg!(feature = "write-mindfulness"), "android.permission.health.WRITE_MINDFULNESS"),
+        (cfg!(feature = "write-oxygen-saturation"), "android.permission.health.WRITE_OXYGEN_SATURATION"),
+        (cfg!(feature = "write-respiratory-rate"), "android.permission.health.WRITE_RESPIRATORY_RATE"),
+    ] {
+        if enabled {
+            android_perms.push(permission);
+        }
+    }
 
     let perm_lines: String = android_perms.iter()
         .map(|p| format!("    <uses-permission android:name=\"{p}\" />"))

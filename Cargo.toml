@@ -66,14 +66,39 @@ respiratory-rate = ["aggregated"]
 activity-summary = []
 workout-routes = ["workouts"]
 
-# Everything above.
+# Everything there is to read.
 all = [
     "default", "flights-climbed", "exercise-time", "mindfulness",
     "oxygen-saturation", "respiratory-rate", "activity-summary",
     "workout-routes"
 ]
 
-# Turned on by the metrics that `query_aggregated` can read. Not meant to be
-# enabled by hand.
+# Writing is opt-in, metric by metric. None of these is in `default` or `all`:
+# each one adds an Android write permission, and an app that only reads should
+# not carry any.
+write-steps = ["write"]
+write-distance = ["write"]
+write-active-calories = ["write"]
+write-total-calories = ["write"]
+write-heart-rate = ["write"]
+write-resting-heart-rate = ["write"]
+write-hrv = ["write"]
+write-sleep = ["write"]
+write-workouts = ["write"]
+write-flights-climbed = ["write"]
+write-mindfulness = ["write"]
+write-oxygen-saturation = ["write"]
+write-respiratory-rate = ["write"]
+write-all = [
+    "write-steps", "write-distance", "write-active-calories",
+    "write-total-calories", "write-heart-rate", "write-resting-heart-rate",
+    "write-hrv", "write-sleep", "write-workouts", "write-flights-climbed",
+    "write-mindfulness", "write-oxygen-saturation", "write-respiratory-rate"
+]
+
+# Turned on by the features above, not meant to be enabled by hand:
+# `aggregated` by the metrics that `query_aggregated` can read, `write` by the
+# `write-*` ones.
 aggregated = []
+write = []
 

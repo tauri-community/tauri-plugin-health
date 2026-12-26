@@ -13,7 +13,7 @@ pub(crate) async fn is_available<R: Runtime>(app: AppHandle<R>) -> Result<Availa
 #[command]
 pub(crate) async fn request_permissions<R: Runtime>(
     app: AppHandle<R>,
-    options: RequestPermissionsOptions,
+    options: PermissionsRequest,
 ) -> Result<PermissionsResponse> {
     app.health().request_permissions(options)
 }
@@ -78,6 +78,42 @@ pub(crate) async fn query_activity_summary<R: Runtime>(
     options: QueryRangeOptions,
 ) -> Result<QueryActivitySummaryResponse> {
     app.health().query_activity_summary(options)
+}
+
+#[cfg(feature = "write-workouts")]
+#[command]
+pub(crate) async fn write_workout<R: Runtime>(
+    app: AppHandle<R>,
+    options: WriteWorkoutOptions,
+) -> Result<WriteResponse> {
+    app.health().write_workout(options)
+}
+
+#[cfg(feature = "write-sleep")]
+#[command]
+pub(crate) async fn write_sleep_session<R: Runtime>(
+    app: AppHandle<R>,
+    options: WriteSleepSessionOptions,
+) -> Result<WriteResponse> {
+    app.health().write_sleep_session(options)
+}
+
+#[cfg(feature = "write")]
+#[command]
+pub(crate) async fn write_samples<R: Runtime>(
+    app: AppHandle<R>,
+    options: WriteSamplesOptions,
+) -> Result<WriteResponse> {
+    app.health().write_samples(options)
+}
+
+#[cfg(feature = "write")]
+#[command]
+pub(crate) async fn delete_records<R: Runtime>(
+    app: AppHandle<R>,
+    options: DeleteRecordsOptions,
+) -> Result<()> {
+    app.health().delete_records(options)
 }
 
 #[command]

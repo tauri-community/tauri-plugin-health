@@ -81,8 +81,6 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             null
         }
 
-    private var pendingPermissionMetrics: List<Metric> = emptyList()
-
     @Command
     fun isAvailable(invoke: Invoke) {
         val status = HealthConnectClient.getSdkStatus(activity)
@@ -113,24 +111,47 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
     private fun unsupported(metric: Metric) =
         "${metric.string} is not supported by the Health Connect version on this device"
 
+    /**
+     * Runs a command against Health Connect and resolves with the wire type
+     * that [block] returns, or with nothing for Unit.
+     */
+    private fun withClient(
+        invoke: Invoke,
+        name: String,
+        block: suspend (HealthConnectClient) -> Any,
+    ) {
+        val healthClient = client ?: run {
+            invoke.reject("Health Connect is not available on this device")
+            return
+        }
+        scope.launch {
+            try {
+                val result = block(healthClient)
+                if (result == Unit) invoke.resolve() else invoke.resolveWire(result)
+            } catch (e: SecurityException) {
+                invoke.reject("permission not granted: ${e.message}")
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "$name failed")
+            }
+        }
+    }
+
     @Command
     override fun requestPermissions(invoke: Invoke) {
-        val args = WireJson.parse<RequestPermissionsOptions>(invoke.getRawArgs())
+        val args = WireJson.parse<PermissionsRequest>(invoke.getRawArgs())
         if (client == null) {
             invoke.reject("Health Connect is not available on this device")
             return
         }
-        if (args.read.isEmpty()) {
-            invoke.reject("no metrics in request")
-            return
-        }
-        pendingPermissionMetrics = args.read
-        val permissions = args.read.filter { isSupported(it) }
-            .mapNotNull { HealthMapping.readPermission(it) }.toSet()
+        val write = args.write.orEmpty()
+        val permissions = (
+            args.read.filter { isSupported(it) }.mapNotNull { HealthMapping.readPermission(it) } +
+                write.filter { isSupported(it) }.mapNotNull { HealthMapping.writePermission(it) }
+            ).toSet()
         if (permissions.isEmpty()) {
             invoke.reject(
                 "not available in Health Connect on this device: " +
-                    args.read.joinToString { it.string },
+                    (args.read + write).joinToString { it.string },
             )
             return
         }
@@ -141,39 +162,28 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
 
     @ActivityCallback
     fun onHealthPermissionResult(invoke: Invoke, result: ActivityResult) {
+        val args = WireJson.parse<PermissionsRequest>(invoke.getRawArgs())
         // The most robust source of truth is re-querying the grant set.
-        scope.launch {
-            try {
-                val healthClient = client
-                    ?: throw IllegalStateException("Health Connect is not available")
-                val granted = healthClient.permissionController.getGrantedPermissions()
-                val metrics = pendingPermissionMetrics.filter {
-                    HealthMapping.readPermission(it) in granted
-                }
-                invoke.resolveWire(PermissionsResponse(metrics, PermissionAccuracy.Exact))
-            } catch (e: Exception) {
-                invoke.reject(e.message ?: "permission check failed")
-            }
-        }
+        withClient(invoke, "permission check") { permissions(it, args.read, args.write.orEmpty()) }
     }
 
     @Command
-    override fun checkPermissions(invoke: Invoke) {
-        val healthClient = client ?: run {
-            invoke.reject("Health Connect is not available on this device")
-            return
-        }
-        scope.launch {
-            try {
-                val granted = healthClient.permissionController.getGrantedPermissions()
-                val metrics = Metric.values().filter {
-                    HealthMapping.readPermission(it) in granted
-                }
-                invoke.resolveWire(PermissionsResponse(metrics, PermissionAccuracy.Exact))
-            } catch (e: Exception) {
-                invoke.reject(e.message ?: "permission check failed")
-            }
-        }
+    override fun checkPermissions(invoke: Invoke) = withClient(invoke, "permission check") {
+        permissions(it, Metric.values().toList(), Metric.values().toList())
+    }
+
+    /** Which of the given metrics the app may read and write. */
+    private suspend fun permissions(
+        healthClient: HealthConnectClient,
+        read: List<Metric>,
+        write: List<Metric>,
+    ): PermissionsResponse {
+        val granted = healthClient.permissionController.getGrantedPermissions()
+        return PermissionsResponse(
+            granted = read.filter { HealthMapping.readPermission(it) in granted },
+            state = PermissionAccuracy.Exact,
+            write = write.filter { HealthMapping.writePermission(it) in granted },
+        )
     }
 
     @Command
@@ -781,6 +791,61 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Exception) {
                 invoke.reject(e.message ?: "queryHeartRateSamples failed")
             }
+        }
+    }
+
+    @Command
+    fun writeWorkout(invoke: Invoke) = withClient(invoke, "writeWorkout") {
+        val args = WireJson.parse<WriteWorkoutOptions>(invoke.getRawArgs())
+        insert(it, HealthWrites(ZoneId.systemDefault()).workout(args))
+    }
+
+    @Command
+    fun writeSleepSession(invoke: Invoke) = withClient(invoke, "writeSleepSession") {
+        val args = WireJson.parse<WriteSleepSessionOptions>(invoke.getRawArgs())
+        insert(it, listOf(HealthWrites(ZoneId.systemDefault()).sleep(args)))
+    }
+
+    @Command
+    fun writeSamples(invoke: Invoke) = withClient(invoke, "writeSamples") {
+        val args = WireJson.parse<WriteSamplesOptions>(invoke.getRawArgs())
+        val writes = HealthWrites(ZoneId.systemDefault())
+        insert(it, args.samples.map { sample -> writes.sample(sample) })
+    }
+
+    /** Saves all of the records or none. */
+    private suspend fun insert(
+        healthClient: HealthConnectClient,
+        records: List<NewRecord>,
+    ): WriteResponse {
+        requireWrite(healthClient, records.map { it.metric })
+        val ids = healthClient.insertRecords(records.map { it.record }).recordIdsList
+        return WriteResponse(records.zip(ids) { record, id -> RecordRef(record.metric, id) })
+    }
+
+    @Command
+    fun deleteRecords(invoke: Invoke) = withClient(invoke, "deleteRecords") { healthClient ->
+        val args = WireJson.parse<DeleteRecordsOptions>(invoke.getRawArgs())
+        requireWrite(healthClient, args.records.map { it.metric })
+        for ((metric, records) in args.records.groupBy { it.metric }) {
+            val type = HealthMapping.recordType(metric) ?: continue
+            healthClient.deleteRecords(
+                type,
+                recordIdsList = records.map { it.id },
+                clientRecordIdsList = emptyList(),
+            )
+        }
+    }
+
+    /** Names the metrics that are missing, which Health Connect does not. */
+    private suspend fun requireWrite(healthClient: HealthConnectClient, metrics: List<Metric>) {
+        metrics.distinct().firstOrNull { !isSupported(it) }?.let {
+            throw IllegalArgumentException(unsupported(it))
+        }
+        val granted = healthClient.permissionController.getGrantedPermissions()
+        val missing = metrics.distinct().filter { HealthMapping.writePermission(it) !in granted }
+        if (missing.isNotEmpty()) {
+            throw SecurityException("write access to ${missing.joinToString { it.string }}")
         }
     }
 

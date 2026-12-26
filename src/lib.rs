@@ -1,4 +1,5 @@
-//! Read-only health data for Tauri 2 apps.
+//! Health data for Tauri 2 apps. Read-only unless you turn on the `write-*`
+//! Cargo features.
 //!
 //! - **iOS**: Apple HealthKit (`HKHealthStore`). Requires the consumer app
 //!   to carry the `com.apple.developer.healthkit` entitlement and an
@@ -68,6 +69,14 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::query_heart_rate_samples,
             #[cfg(feature = "activity-summary")]
             commands::query_activity_summary,
+            #[cfg(feature = "write-workouts")]
+            commands::write_workout,
+            #[cfg(feature = "write-sleep")]
+            commands::write_sleep_session,
+            #[cfg(feature = "write")]
+            commands::write_samples,
+            #[cfg(feature = "write")]
+            commands::delete_records,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

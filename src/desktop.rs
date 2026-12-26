@@ -30,8 +30,9 @@ impl<R: Runtime> Health<R> {
 
     pub fn request_permissions(
         &self,
-        _options: RequestPermissionsOptions,
+        options: impl Into<PermissionsRequest>,
     ) -> crate::Result<PermissionsResponse> {
+        options.into().validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
 
@@ -78,6 +79,30 @@ impl<R: Runtime> Health<R> {
         &self,
         _options: QueryRangeOptions,
     ) -> crate::Result<QueryActivitySummaryResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write-workouts")]
+    pub fn write_workout(&self, options: WriteWorkoutOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write-sleep")]
+    pub fn write_sleep_session(&self, options: WriteSleepSessionOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn write_samples(&self, options: WriteSamplesOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn delete_records(&self, options: DeleteRecordsOptions) -> crate::Result<()> {
+        options.validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
 
