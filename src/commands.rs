@@ -24,14 +24,7 @@ pub(crate) async fn check_permissions<R: Runtime>(app: AppHandle<R>) -> Result<P
     app.health().check_permissions()
 }
 
-#[cfg(any(
-    feature = "steps",
-    feature = "distance",
-    feature = "active-calories",
-    feature = "total-calories",
-    feature = "resting-heart-rate",
-    feature = "hrv"
-))]
+#[cfg(feature = "aggregated")]
 #[command]
 pub(crate) async fn query_aggregated<R: Runtime>(
     app: AppHandle<R>,
@@ -41,7 +34,7 @@ pub(crate) async fn query_aggregated<R: Runtime>(
     // native bridge on any platform.
     if !options.metric.is_aggregatable() {
         return Err(Error::InvalidArgs(format!(
-            "{:?} is not an aggregatable metric — use querySleep/queryWorkouts",
+            "{:?} is not an aggregatable metric — use querySleep / queryWorkouts / queryActivitySummary",
             options.metric
         )));
     }
@@ -73,6 +66,15 @@ pub(crate) async fn query_heart_rate_samples<R: Runtime>(
     options: QueryHeartRateSamplesOptions,
 ) -> Result<QueryHeartRateSamplesResponse> {
     app.health().query_heart_rate_samples(options)
+}
+
+#[cfg(feature = "activity-summary")]
+#[command]
+pub(crate) async fn query_activity_summary<R: Runtime>(
+    app: AppHandle<R>,
+    options: QueryRangeOptions,
+) -> Result<QueryActivitySummaryResponse> {
+    app.health().query_activity_summary(options)
 }
 
 #[command]

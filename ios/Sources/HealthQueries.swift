@@ -66,6 +66,7 @@ final class HealthQueries {
             intervalComponents: interval
         )
         let (unit, unitName) = metric.unit
+        let scale = metric.scale
         query.initialResultsHandler = { _, collection, error in
             if let error {
                 completion(.failure(error))
@@ -78,9 +79,9 @@ final class HealthQueries {
                     buckets.append(
                         AggregatedBucket(
                             start: Self.ms(stats.startDate), end: Self.ms(stats.endDate),
-                            value: avg.doubleValue(for: unit), unit: unitName,
-                            min: stats.minimumQuantity()?.doubleValue(for: unit),
-                            max: stats.maximumQuantity()?.doubleValue(for: unit),
+                            value: avg.doubleValue(for: unit) * scale, unit: unitName,
+                            min: stats.minimumQuantity().map { $0.doubleValue(for: unit) * scale },
+                            max: stats.maximumQuantity().map { $0.doubleValue(for: unit) * scale },
                             measure: metric == .heartRateVariability ? .sdnn : nil))
                 } else {
                     let sum = stats.sumQuantity()?.doubleValue(for: unit) ?? 0
@@ -154,6 +155,11 @@ final class HealthQueries {
             return
         }
 
+        if metric == .mindfulness {
+            mindfulMinutes(start: start, end: end, hourly: hourly, completion: completion)
+            return
+        }
+
         guard let type = metric.objectTypes.first as? HKQuantityType else {
             completion(.success([]))
             return
@@ -161,6 +167,104 @@ final class HealthQueries {
         statistics(
             type: type, metric: metric, start: start, end: end, hourly: hourly,
             completion: completion)
+    }
+
+    // MARK: mindfulness
+
+    /// Mindful sessions are category samples, which HealthKit does not
+    /// aggregate: add up their length per bucket. Time covered by several
+    /// sessions counts once.
+    private func mindfulMinutes(
+        start: Date, end: Date, hourly: Bool,
+        completion: @escaping (Result<[AggregatedBucket], Error>) -> Void
+    ) {
+        let query = HKSampleQuery(
+            sampleType: categoryType(.mindfulSession),
+            predicate: HKQuery.predicateForSamples(withStart: start, end: end, options: []),
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: nil
+        ) { _, samples, error in
+            if let error {
+                completion(.failure(error))
+                return
+            }
+            let sessions = (samples ?? []).compactMap {
+                HealthBuckets.clip($0.startDate, $0.endDate, to: start..<end)
+            }
+            let buckets = HealthBuckets.bounds(start: start, end: end, hourly: hourly)
+                .map { bucket in
+                    AggregatedBucket(
+                        start: Self.ms(bucket.lowerBound), end: Self.ms(bucket.upperBound),
+                        value: HealthBuckets.covered(by: sessions, in: bucket) / 60,
+                        unit: .min, min: nil, max: nil, measure: nil)
+                }
+            completion(.success(buckets))
+        }
+        store.execute(query)
+    }
+
+    // MARK: activity summary
+
+    func activitySummaries(
+        start: Date, end: Date,
+        completion: @escaping (Result<[ActivitySummary], Error>) -> Void
+    ) {
+        let calendar = Calendar.current
+        func day(_ date: Date) -> DateComponents {
+            var components = calendar.dateComponents([.era, .year, .month, .day], from: date)
+            components.calendar = calendar
+            return components
+        }
+        // `end` is exclusive, the predicate includes both days.
+        let lastDay = max(start, end.addingTimeInterval(-0.001))
+        let query = HKActivitySummaryQuery(
+            predicate: HKQuery.predicate(
+                forActivitySummariesBetweenStart: day(start), end: day(lastDay))
+        ) { _, summaries, error in
+            if let error {
+                completion(.failure(error))
+                return
+            }
+            let results = (summaries ?? []).compactMap { summary -> ActivitySummary? in
+                guard let date = calendar.date(from: summary.dateComponents(for: calendar)),
+                    let bounds = calendar.dateInterval(of: .day, for: date)
+                else { return nil }
+                return Self.activitySummary(summary, bounds: bounds)
+            }
+            completion(.success(results.sorted { $0.start < $1.start }))
+        }
+        store.execute(query)
+    }
+
+    private static func activitySummary(
+        _ summary: HKActivitySummary, bounds: DateInterval
+    ) -> ActivitySummary {
+        var moveMinutes: Double?
+        var moveMinutesGoal: Double?
+        if #available(iOS 14.0, *), summary.activityMoveMode == .appleMoveTime {
+            moveMinutes = summary.appleMoveTime.doubleValue(for: .minute())
+            moveMinutesGoal = summary.appleMoveTimeGoal.doubleValue(for: .minute())
+        }
+        var exerciseGoal: HKQuantity?
+        var standGoal: HKQuantity?
+        if #available(iOS 16.0, *) {
+            exerciseGoal = summary.exerciseTimeGoal
+            standGoal = summary.standHoursGoal
+        } else {
+            exerciseGoal = summary.appleExerciseTimeGoal
+            standGoal = summary.appleStandHoursGoal
+        }
+        return ActivitySummary(
+            start: ms(bounds.start),
+            end: ms(bounds.end),
+            activeCalories: summary.activeEnergyBurned.doubleValue(for: .kilocalorie()),
+            activeCaloriesGoal: summary.activeEnergyBurnedGoal.doubleValue(for: .kilocalorie()),
+            moveMinutes: moveMinutes,
+            moveMinutesGoal: moveMinutesGoal,
+            exerciseMinutes: summary.appleExerciseTime.doubleValue(for: .minute()),
+            exerciseMinutesGoal: exerciseGoal?.doubleValue(for: .minute()),
+            standHours: summary.appleStandHours.doubleValue(for: .count()),
+            standHoursGoal: standGoal?.doubleValue(for: .count()))
     }
 
     // MARK: sleep

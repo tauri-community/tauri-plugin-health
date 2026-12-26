@@ -46,13 +46,32 @@ default = [
     "heart-rate", "resting-heart-rate", "hrv",
     "sleep", "workouts"
 ]
-steps = []
-distance = []
-active-calories = []
-total-calories = []
-heart-rate = []
-resting-heart-rate = []
-hrv = []
+steps = ["aggregated"]
+distance = ["aggregated"]
+active-calories = ["aggregated"]
+total-calories = ["aggregated"]
+heart-rate = ["aggregated"]
+resting-heart-rate = ["aggregated"]
+hrv = ["aggregated"]
 sleep = []
 workouts = []
+
+# Not in `default`: each one adds an Android permission, and an app that
+# updates the plugin should not start asking for more health data by itself.
+flights-climbed = ["aggregated"]
+exercise-time = ["aggregated"]
+mindfulness = ["aggregated"]
+oxygen-saturation = ["aggregated"]
+respiratory-rate = ["aggregated"]
+activity-summary = []
+
+# Everything above.
+all = [
+    "default", "flights-climbed", "exercise-time", "mindfulness",
+    "oxygen-saturation", "respiratory-rate", "activity-summary"
+]
+
+# Turned on by the metrics that `query_aggregated` can read. Not meant to be
+# enabled by hand.
+aggregated = []
 

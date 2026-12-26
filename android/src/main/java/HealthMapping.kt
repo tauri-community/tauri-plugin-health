@@ -7,13 +7,18 @@
 
 package app.tauri.health
 
+import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.MindfulnessSessionRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RespiratoryRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
@@ -23,8 +28,12 @@ import androidx.health.connect.client.records.metadata.Metadata
 import kotlin.reflect.KClass
 
 object HealthMapping {
-    /** Record class per metric — drives permission strings. */
-    fun recordType(metric: Metric): KClass<out Record> = when (metric) {
+    /**
+     * Record class per metric — drives permission strings. Null when Health
+     * Connect has nothing like it.
+     */
+    @OptIn(ExperimentalMindfulnessSessionApi::class)
+    fun recordType(metric: Metric): KClass<out Record>? = when (metric) {
         Metric.Steps -> StepsRecord::class
         Metric.Distance -> DistanceRecord::class
         Metric.ActiveCalories -> ActiveCaloriesBurnedRecord::class
@@ -35,10 +44,16 @@ object HealthMapping {
         Metric.HeartRateVariability -> HeartRateVariabilityRmssdRecord::class
         Metric.Workouts -> ExerciseSessionRecord::class
         Metric.Sleep -> SleepSessionRecord::class
+        Metric.FlightsClimbed -> FloorsClimbedRecord::class
+        Metric.ExerciseTime -> ExerciseSessionRecord::class
+        Metric.Mindfulness -> MindfulnessSessionRecord::class
+        Metric.OxygenSaturation -> OxygenSaturationRecord::class
+        Metric.RespiratoryRate -> RespiratoryRateRecord::class
+        Metric.ActivitySummary -> null
     }
 
-    fun readPermission(metric: Metric): String =
-        HealthPermission.getReadPermission(recordType(metric))
+    fun readPermission(metric: Metric): String? =
+        recordType(metric)?.let { HealthPermission.getReadPermission(it) }
 
     /** Wire unit per aggregatable metric. */
     fun unit(metric: Metric): HealthUnit = when (metric) {
@@ -47,7 +62,11 @@ object HealthMapping {
         Metric.ActiveCalories, Metric.TotalCalories -> HealthUnit.Kcal
         Metric.HeartRate, Metric.RestingHeartRate -> HealthUnit.Bpm
         Metric.HeartRateVariability -> HealthUnit.Ms
-        Metric.Workouts, Metric.Sleep -> HealthUnit.Count
+        Metric.FlightsClimbed -> HealthUnit.Count
+        Metric.ExerciseTime, Metric.Mindfulness -> HealthUnit.Min
+        Metric.OxygenSaturation -> HealthUnit.Percent
+        Metric.RespiratoryRate -> HealthUnit.BreathsPerMinute
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary -> HealthUnit.Count
     }
 
     fun recordingMethod(method: Int): RecordingMethod = when (method) {

@@ -14,11 +14,18 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.MindfulnessSessionRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RespiratoryRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
@@ -45,6 +52,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
+import kotlin.reflect.KClass
 
 /** Resolves with a typeshare wire type serialized through WireJson. */
 private fun Invoke.resolveWire(value: Any) {
@@ -81,6 +89,16 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         )
     }
 
+    /** False for metrics this device's Health Connect does not know. */
+    @OptIn(ExperimentalMindfulnessSessionApi::class)
+    private fun isSupported(metric: Metric): Boolean = when (metric) {
+        Metric.ActivitySummary -> false
+        Metric.Mindfulness -> client?.features?.getFeatureStatus(
+            HealthConnectFeatures.FEATURE_MINDFULNESS_SESSION,
+        ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        else -> true
+    }
+
     @Command
     override fun requestPermissions(invoke: Invoke) {
         val args = WireJson.parse<RequestPermissionsOptions>(invoke.getRawArgs())
@@ -93,7 +111,15 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         pendingPermissionMetrics = args.read
-        val permissions = args.read.map { HealthMapping.readPermission(it) }.toSet()
+        val permissions = args.read.filter { isSupported(it) }
+            .mapNotNull { HealthMapping.readPermission(it) }.toSet()
+        if (permissions.isEmpty()) {
+            invoke.reject(
+                "not available in Health Connect on this device: " +
+                    args.read.joinToString { it.string },
+            )
+            return
+        }
         val contract = PermissionController.createRequestPermissionResultContract()
         val intent: Intent = contract.createIntent(activity, permissions)
         startActivityForResult(invoke, intent, "onHealthPermissionResult")
@@ -145,16 +171,28 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
         scope.launch {
             try {
+                if (!isSupported(args.metric)) {
+                    invoke.reject(
+                        "${args.metric.string} is not supported by the Health Connect " +
+                            "version on this device",
+                    )
+                    return@launch
+                }
                 val unit = HealthMapping.unit(args.metric)
                 val buckets = mutableListOf<AggregatedBucket>()
                 val zone = ZoneId.systemDefault()
 
-                // Health Connect has no HRV aggregate — read the raw RMSSD
+                // Health Connect has no aggregate for these — read the raw
                 // records and bucket them here with the same semantics.
-                if (args.metric == Metric.HeartRateVariability) {
-                    invoke.resolveWire(
-                        QueryAggregatedResponse(aggregateHrvManually(healthClient, args, zone)),
+                readings(healthClient, args)?.let { readings ->
+                    val average = HealthBuckets.average(
+                        readings,
+                        HealthBuckets.bounds(args.start, args.end, args.bucket, zone),
+                        unit,
+                        measure = HrvMeasure.Rmssd
+                            .takeIf { args.metric == Metric.HeartRateVariability },
                     )
+                    invoke.resolveWire(QueryAggregatedResponse(average))
                     return@launch
                 }
 
@@ -206,6 +244,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun aggregateMetricsFor(metric: Metric) = when (metric) {
         Metric.Steps -> setOf(StepsRecord.COUNT_TOTAL)
         Metric.Distance -> setOf(DistanceRecord.DISTANCE_TOTAL)
@@ -221,30 +260,49 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             RestingHeartRateRecord.BPM_MIN,
             RestingHeartRateRecord.BPM_MAX,
         )
-        // HRV is bucketed manually above; workouts/sleep are rejected by
-        // the Rust command before they reach the bridge.
-        Metric.HeartRateVariability, Metric.Workouts, Metric.Sleep ->
+        Metric.FlightsClimbed -> setOf(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL)
+        Metric.ExerciseTime -> setOf(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
+        Metric.Mindfulness -> setOf(MindfulnessSessionRecord.MINDFULNESS_DURATION_TOTAL)
+        // The first three are bucketed by hand above; the rest is rejected
+        // by the Rust command before it reaches the bridge.
+        Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary ->
             throw IllegalArgumentException("not an aggregatable metric: ${metric.string}")
     }
 
     /**
-     * Manual bucketing for HRV (no Health Connect aggregate exists): mean /
-     * min / max of `heartRateVariabilityMillis` per bucket, mirroring the
-     * aggregate semantics — `day` slices on the device-local calendar,
-     * `hour` slices in fixed steps from `args.start`. Empty buckets are
-     * skipped, like the other discrete metrics.
+     * Raw readings of the metrics Health Connect has no aggregate for; null
+     * for every other metric.
      */
-    private suspend fun aggregateHrvManually(
+    private suspend fun readings(
         healthClient: HealthConnectClient,
         args: QueryAggregatedOptions,
-        zone: ZoneId,
-    ): List<AggregatedBucket> {
-        val values = mutableListOf<Pair<Long, Double>>() // (epoch ms, ms)
+    ): List<Reading>? = when (args.metric) {
+        Metric.HeartRateVariability ->
+            readings(healthClient, HeartRateVariabilityRmssdRecord::class, args) {
+                it.time to it.heartRateVariabilityMillis
+            }
+        Metric.OxygenSaturation ->
+            readings(healthClient, OxygenSaturationRecord::class, args) {
+                it.time to it.percentage.value
+            }
+        Metric.RespiratoryRate ->
+            readings(healthClient, RespiratoryRateRecord::class, args) { it.time to it.rate }
+        else -> null
+    }
+
+    private suspend fun <T : Record> readings(
+        healthClient: HealthConnectClient,
+        type: KClass<T>,
+        args: QueryAggregatedOptions,
+        read: (T) -> Pair<Instant, Double>,
+    ): List<Reading> {
+        val readings = mutableListOf<Reading>()
         var pageToken: String? = null
         do {
             val response = healthClient.readRecords(
                 ReadRecordsRequest(
-                    recordType = HeartRateVariabilityRmssdRecord::class,
+                    recordType = type,
                     timeRangeFilter = TimeRangeFilter.between(
                         Instant.ofEpochMilli(args.start),
                         Instant.ofEpochMilli(args.end),
@@ -253,66 +311,20 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 ),
             )
             for (record in response.records) {
-                values.add(record.time.toEpochMilli() to record.heartRateVariabilityMillis)
+                val (time, value) = read(record)
+                readings.add(
+                    Reading(time.toEpochMilli(), value, record.metadata.dataOrigin.packageName),
+                )
             }
             pageToken = response.pageToken
         } while (pageToken != null)
-        values.sortBy { it.first }
-
-        // Bucket bounds as [startMs, endMs) pairs.
-        val bounds = mutableListOf<Pair<Long, Long>>()
-        if (args.bucket == Bucket.Day) {
-            var cursor = LocalDateTime.ofInstant(Instant.ofEpochMilli(args.start), zone)
-                .toLocalDate().atStartOfDay(zone)
-            val endInstant = Instant.ofEpochMilli(args.end)
-            while (cursor.toInstant() < endInstant) {
-                val next = cursor.plusDays(1)
-                bounds.add(cursor.toInstant().toEpochMilli() to next.toInstant().toEpochMilli())
-                cursor = next
-            }
-        } else {
-            var cursor = args.start
-            while (cursor < args.end) {
-                val next = cursor + Duration.ofHours(1).toMillis()
-                bounds.add(cursor to next)
-                cursor = next
-            }
-        }
-
-        val buckets = mutableListOf<AggregatedBucket>()
-        var i = 0
-        for ((startMs, endMs) in bounds) {
-            var sum = 0.0
-            var count = 0
-            var min = Double.POSITIVE_INFINITY
-            var max = Double.NEGATIVE_INFINITY
-            while (i < values.size && values[i].first < endMs) {
-                val (ts, v) = values[i]
-                if (ts >= startMs) {
-                    sum += v
-                    count++
-                    if (v < min) min = v
-                    if (v > max) max = v
-                }
-                i++
-            }
-            if (count == 0) continue
-            buckets.add(
-                AggregatedBucket(
-                    start = startMs,
-                    end = endMs,
-                    value = sum / count,
-                    unit = HealthUnit.Ms,
-                    min = min,
-                    max = max,
-                    measure = HrvMeasure.Rmssd,
-                ),
-            )
-        }
-        return buckets
+        return readings
     }
 
+    private fun Duration?.inMinutes(): Double = (this?.toMillis() ?: 0L) / 60_000.0
+
     /** Builds one bucket; null when the bucket is empty. */
+    @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun bucketFor(
         metric: Metric,
         unit: HealthUnit,
@@ -360,7 +372,23 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 max = result[RestingHeartRateRecord.BPM_MAX]?.toDouble(),
             )
         }
-        Metric.HeartRateVariability, Metric.Workouts, Metric.Sleep -> null
+        Metric.FlightsClimbed -> AggregatedBucket(
+            start, end,
+            value = result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL] ?: 0.0,
+            unit = unit,
+        )
+        Metric.ExerciseTime -> AggregatedBucket(
+            start, end,
+            value = result[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL].inMinutes(),
+            unit = unit,
+        )
+        Metric.Mindfulness -> AggregatedBucket(
+            start, end,
+            value = result[MindfulnessSessionRecord.MINDFULNESS_DURATION_TOTAL].inMinutes(),
+            unit = unit,
+        )
+        Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary -> null
     }
 
     @Command

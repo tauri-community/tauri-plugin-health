@@ -180,3 +180,14 @@ button.active {
 .workout:last-child {
   border-bottom: none;
 }
+
+.rings {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.ring-row {
+  margin: 3px 0;
+  font-size: 0.92rem;
+}

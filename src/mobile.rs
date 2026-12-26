@@ -48,14 +48,7 @@ impl<R: Runtime> Health<R> {
             .run_mobile_plugin("checkPermissions", ())
             .map_err(Into::into)
     }
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
+    #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
         options: QueryAggregatedOptions,
@@ -87,6 +80,25 @@ impl<R: Runtime> Health<R> {
         self.0
             .run_mobile_plugin("queryHeartRateSamples", options)
             .map_err(Into::into)
+    }
+    /// iOS only: Health Connect has nothing like the activity rings.
+    #[cfg(feature = "activity-summary")]
+    pub fn query_activity_summary(
+        &self,
+        options: QueryRangeOptions,
+    ) -> crate::Result<QueryActivitySummaryResponse> {
+        #[cfg(target_os = "ios")]
+        return self
+            .0
+            .run_mobile_plugin("queryActivitySummary", options)
+            .map_err(Into::into);
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = options;
+            Err(crate::Error::Unsupported(
+                "activity rings only exist in HealthKit (iOS)",
+            ))
+        }
     }
 
     pub fn open_settings(&self) -> crate::Result<()> {

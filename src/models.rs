@@ -32,12 +32,28 @@ pub enum Metric {
     HeartRateVariability,
     Workouts,
     Sleep,
+    /// Floors climbed.
+    FlightsClimbed,
+    /// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+    /// the length of the exercise sessions, so expect different numbers.
+    ExerciseTime,
+    /// Minutes of mindfulness sessions. On Android this needs a Health
+    /// Connect version that knows mindfulness sessions.
+    Mindfulness,
+    /// Blood oxygen, in percent (0 to 100).
+    OxygenSaturation,
+    RespiratoryRate,
+    /// iOS only: the activity rings, read with `queryActivitySummary`.
+    ActivitySummary,
 }
 
 impl Metric {
     /// Metrics usable with `query_aggregated`.
     pub fn is_aggregatable(self) -> bool {
-        !matches!(self, Metric::Workouts | Metric::Sleep)
+        !matches!(
+            self,
+            Metric::Workouts | Metric::Sleep | Metric::ActivitySummary
+        )
     }
 }
 
@@ -62,6 +78,11 @@ pub enum HealthUnit {
     Bpm,
     /// Milliseconds (HRV).
     Ms,
+    /// Minutes.
+    Min,
+    /// 0 to 100.
+    Percent,
+    BreathsPerMinute,
 }
 
 /// How a heart-rate-variability value was computed.
@@ -142,7 +163,8 @@ pub struct PermissionsResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryAggregatedOptions {
-    /// Must be an aggregatable metric (not `workouts` / `sleep`).
+    /// Must be an aggregatable metric (not `workouts` / `sleep` /
+    /// `activitySummary`).
     pub metric: Metric,
     /// Epoch milliseconds, inclusive start.
     #[typeshare(serialized_as = "I54")]
@@ -164,11 +186,14 @@ pub struct AggregatedBucket {
     pub end: i64,
     /// steps: count; distance: meters; calories: kcal; heartRate /
     /// restingHeartRate: avg bpm; heartRateVariability: avg ms (SDNN on
-    /// iOS, RMSSD on Android — baseline-relative comparisons only).
+    /// iOS, RMSSD on Android — baseline-relative comparisons only);
+    /// flightsClimbed: count; exerciseTime / mindfulness: minutes;
+    /// oxygenSaturation: avg percent; respiratoryRate: avg breaths per
+    /// minute.
     pub value: f64,
     pub unit: HealthUnit,
-    /// Heart metrics only (heartRate / restingHeartRate /
-    /// heartRateVariability).
+    /// Averaged metrics only (heartRate / restingHeartRate /
+    /// heartRateVariability / oxygenSaturation / respiratoryRate).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -431,4 +456,63 @@ pub struct HeartRateSample {
 #[serde(rename_all = "camelCase")]
 pub struct QueryHeartRateSamplesResponse {
     pub samples: Vec<HeartRateSample>,
+}
+
+/// One day of activity rings (iOS only).
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivitySummary {
+    /// Epoch ms, device-local day bounds.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Move ring, in kcal.
+    pub active_calories: f64,
+    pub active_calories_goal: f64,
+    /// Move ring in minutes, set instead of the calories when the user's
+    /// move goal is a time (the default for children).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_minutes: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_minutes_goal: Option<f64>,
+    /// Exercise ring.
+    pub exercise_minutes: f64,
+    /// Absent when the user has no exercise goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exercise_minutes_goal: Option<f64>,
+    /// Stand ring.
+    pub stand_hours: f64,
+    /// Absent when the user has no stand goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stand_hours_goal: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryActivitySummaryResponse {
+    pub summaries: Vec<ActivitySummary>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_bucketed_metrics_are_aggregatable() {
+        for metric in [
+            Metric::FlightsClimbed,
+            Metric::ExerciseTime,
+            Metric::Mindfulness,
+            Metric::OxygenSaturation,
+            Metric::RespiratoryRate,
+        ] {
+            assert!(metric.is_aggregatable(), "{metric:?}");
+        }
+        for metric in [Metric::Workouts, Metric::Sleep, Metric::ActivitySummary] {
+            assert!(!metric.is_aggregatable(), "{metric:?}");
+        }
+    }
 }

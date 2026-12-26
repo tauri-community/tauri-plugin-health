@@ -38,14 +38,7 @@ impl<R: Runtime> Health<R> {
     pub fn check_permissions(&self) -> crate::Result<PermissionsResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
+    #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
         _options: QueryAggregatedOptions,
@@ -68,6 +61,13 @@ impl<R: Runtime> Health<R> {
         &self,
         _options: QueryHeartRateSamplesOptions,
     ) -> crate::Result<QueryHeartRateSamplesResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+    #[cfg(feature = "activity-summary")]
+    pub fn query_activity_summary(
+        &self,
+        _options: QueryRangeOptions,
+    ) -> crate::Result<QueryActivitySummaryResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
 

@@ -103,6 +103,32 @@ Denies the open_settings command without any pre-configured scope.
 <tr>
 <td>
 
+`health:allow-query-activity-summary`
+
+</td>
+<td>
+
+Enables the query_activity_summary command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`health:deny-query-activity-summary`
+
+</td>
+<td>
+
+Denies the query_activity_summary command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `health:allow-query-aggregated`
 
 </td>

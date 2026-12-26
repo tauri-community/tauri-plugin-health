@@ -4,6 +4,7 @@ import type {
   Bucket,
   Metric,
   PermissionsResponse,
+  QueryActivitySummaryResponse,
   QueryAggregatedResponse,
   QueryHeartRateSamplesResponse,
   QuerySleepResponse,
@@ -15,7 +16,10 @@ import type {
 export * from './bindings';
 
 /** Metrics usable with {@link queryAggregated}. */
-export type AggregatableMetric = Exclude<Metric, Metric.Workouts | Metric.Sleep>;
+export type AggregatableMetric = Exclude<
+  Metric,
+  Metric.Workouts | Metric.Sleep | Metric.ActivitySummary
+>;
 
 /**
  * Input positions accept either the generated enum member or its literal
@@ -51,14 +55,14 @@ export async function checkPermissions(): Promise<PermissionsResponse> {
 }
 
 /**
- * Bucketed aggregates for steps / distance / calories / heart rate /
- * resting heart rate / heart-rate variability. `start` inclusive, `end`
- * exclusive, epoch ms. Buckets align to the device-local calendar (`day`)
+ * Bucketed aggregates for every metric except workouts, sleep and the
+ * activity summary. `start` inclusive, `end` exclusive, epoch ms. Buckets
+ * align to the device-local calendar (`day`)
  * or fixed hours (`hour`).
  *
- * Note: Health Connect has no native HRV aggregate, so on Android the
- * plugin reads raw RMSSD records and buckets them itself (same bucket
- * semantics).
+ * Note: Health Connect has no native aggregate for HRV, oxygen saturation
+ * and respiratory rate, so on Android the plugin reads the raw records and
+ * buckets them itself (same bucket semantics).
  */
 export async function queryAggregated(options: {
   metric: Like<AggregatableMetric>;
@@ -101,6 +105,20 @@ export async function queryHeartRateSamples(options: {
   limit?: number;
 }): Promise<QueryHeartRateSamplesResponse> {
   return await invoke('plugin:health|query_heart_rate_samples', { options });
+}
+
+/**
+ * iOS only: the move, exercise and stand rings, one entry per day that
+ * overlaps the range. Rejects on Android, where nothing like them exists.
+ *
+ * Needs the `activity-summary` Cargo feature and the `activitySummary`
+ * metric in {@link requestPermissions}.
+ */
+export async function queryActivitySummary(options: {
+  start: number;
+  end: number;
+}): Promise<QueryActivitySummaryResponse> {
+  return await invoke('plugin:health|query_activity_summary', { options });
 }
 
 /** Opens the Health app (iOS) / Health Connect settings (Android). */

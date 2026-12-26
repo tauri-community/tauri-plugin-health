@@ -130,6 +130,19 @@ class HealthPlugin: Plugin {
         }
     }
 
+    @objc public func queryActivitySummary(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(QueryRangeOptions.self)
+        queries.activitySummaries(start: date(fromMs: args.start), end: date(fromMs: args.end)) {
+            result in
+            switch result {
+            case .success(let summaries):
+                invoke.resolve(QueryActivitySummaryResponse(summaries: summaries))
+            case .failure(let error):
+                invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc public func openSettings(_ invoke: Invoke) {
         DispatchQueue.main.async {
             if let url = URL(string: "x-apple-health://") {

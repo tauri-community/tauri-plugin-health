@@ -22,10 +22,17 @@
 
   const total = $derived(buckets.reduce((sum, b) => sum + b.value, 0));
   const max = $derived(Math.max(1, ...buckets.map((b) => b.value)));
-  const unit = $derived(buckets[0]?.unit ?? '');
-  // Heart metrics are averages, so adding their buckets up means nothing.
+  const UNIT_LABELS = { count: '', percent: '%', breathsPerMinute: 'breaths/min' };
+  const unit = $derived(UNIT_LABELS[buckets[0]?.unit] ?? buckets[0]?.unit ?? '');
+  // These come back as averages, so adding their buckets up means nothing.
   const isAvg = $derived(
-    ['heartRate', 'restingHeartRate', 'heartRateVariability'].includes(metric),
+    [
+      'heartRate',
+      'restingHeartRate',
+      'heartRateVariability',
+      'oxygenSaturation',
+      'respiratoryRate',
+    ].includes(metric),
   );
   const measure = $derived(buckets[0]?.measure);
 

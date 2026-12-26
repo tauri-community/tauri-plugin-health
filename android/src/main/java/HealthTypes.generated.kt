@@ -7,6 +7,29 @@ package app.tauri.health
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
+/// One day of activity rings (iOS only).
+@Serializable
+data class ActivitySummary (
+	/// Epoch ms, device-local day bounds.
+	val start: Long,
+	val end: Long,
+	/// Move ring, in kcal.
+	val activeCalories: Double,
+	val activeCaloriesGoal: Double,
+	/// Move ring in minutes, set instead of the calories when the user's
+	/// move goal is a time (the default for children).
+	val moveMinutes: Double? = null,
+	val moveMinutesGoal: Double? = null,
+	/// Exercise ring.
+	val exerciseMinutes: Double,
+	/// Absent when the user has no exercise goal.
+	val exerciseMinutesGoal: Double? = null,
+	/// Stand ring.
+	val standHours: Double,
+	/// Absent when the user has no stand goal.
+	val standHoursGoal: Double? = null
+)
+
 /// Unit of an aggregated value.
 @Serializable
 enum class HealthUnit(val string: String) {
@@ -22,6 +45,14 @@ enum class HealthUnit(val string: String) {
 	/// Milliseconds (HRV).
 	@SerialName("ms")
 	Ms("ms"),
+	/// Minutes.
+	@SerialName("min")
+	Min("min"),
+	/// 0 to 100.
+	@SerialName("percent")
+	Percent("percent"),
+	@SerialName("breathsPerMinute")
+	BreathsPerMinute("breathsPerMinute"),
 }
 
 /// How a heart-rate-variability value was computed.
@@ -42,11 +73,14 @@ data class AggregatedBucket (
 	val end: Long,
 	/// steps: count; distance: meters; calories: kcal; heartRate /
 	/// restingHeartRate: avg bpm; heartRateVariability: avg ms (SDNN on
-	/// iOS, RMSSD on Android — baseline-relative comparisons only).
+	/// iOS, RMSSD on Android — baseline-relative comparisons only);
+	/// flightsClimbed: count; exerciseTime / mindfulness: minutes;
+	/// oxygenSaturation: avg percent; respiratoryRate: avg breaths per
+	/// minute.
 	val value: Double,
 	val unit: HealthUnit,
-	/// Heart metrics only (heartRate / restingHeartRate /
-	/// heartRateVariability).
+	/// Averaged metrics only (heartRate / restingHeartRate /
+	/// heartRateVariability / oxygenSaturation / respiratoryRate).
 	val min: Double? = null,
 	val max: Double? = null,
 	/// `heartRateVariability` only: which HRV measure `value` is.
@@ -182,6 +216,25 @@ enum class Metric(val string: String) {
 	Workouts("workouts"),
 	@SerialName("sleep")
 	Sleep("sleep"),
+	/// Floors climbed.
+	@SerialName("flightsClimbed")
+	FlightsClimbed("flightsClimbed"),
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions, so expect different numbers.
+	@SerialName("exerciseTime")
+	ExerciseTime("exerciseTime"),
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	@SerialName("mindfulness")
+	Mindfulness("mindfulness"),
+	/// Blood oxygen, in percent (0 to 100).
+	@SerialName("oxygenSaturation")
+	OxygenSaturation("oxygenSaturation"),
+	@SerialName("respiratoryRate")
+	RespiratoryRate("respiratoryRate"),
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	@SerialName("activitySummary")
+	ActivitySummary("activitySummary"),
 }
 
 /// Whether `granted` reflects real per-metric grants.
@@ -203,6 +256,11 @@ data class PermissionsResponse (
 	val state: PermissionAccuracy
 )
 
+@Serializable
+data class QueryActivitySummaryResponse (
+	val summaries: List<ActivitySummary>
+)
+
 /// Bucket size for aggregated queries (device-local calendar alignment).
 @Serializable
 enum class Bucket(val string: String) {
@@ -214,7 +272,8 @@ enum class Bucket(val string: String) {
 
 @Serializable
 data class QueryAggregatedOptions (
-	/// Must be an aggregatable metric (not `workouts` / `sleep`).
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
 	val metric: Metric,
 	/// Epoch milliseconds, inclusive start.
 	val start: Long,

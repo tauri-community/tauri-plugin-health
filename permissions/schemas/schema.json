@@ -331,6 +331,18 @@
           "markdownDescription": "Denies the open_settings command without any pre-configured scope."
         },
         {
+          "description": "Enables the query_activity_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-query-activity-summary",
+          "markdownDescription": "Enables the query_activity_summary command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the query_activity_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-query-activity-summary",
+          "markdownDescription": "Denies the query_activity_summary command without any pre-configured scope."
+        },
+        {
           "description": "Enables the query_aggregated command without any pre-configured scope.",
           "type": "string",
           "const": "allow-query-aggregated",

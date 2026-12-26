@@ -10,14 +10,7 @@ fn main() {
         "open_settings",
     ];
 
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
+    #[cfg(feature = "aggregated")]
     commands.push("query_aggregated");
     
     #[cfg(feature = "sleep")]
@@ -26,6 +19,8 @@ fn main() {
     commands.push("query_workouts");
     #[cfg(feature = "heart-rate")]
     commands.push("query_heart_rate_samples");
+    #[cfg(feature = "activity-summary")]
+    commands.push("query_activity_summary");
 
     // ── 2. Generate permissions/default.toml ──
     #[allow(unused_mut)]
@@ -36,14 +31,7 @@ fn main() {
         "allow-open-settings",
     ];
 
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
+    #[cfg(feature = "aggregated")]
     perms.push("allow-query-aggregated");
     
     #[cfg(feature = "sleep")]
@@ -52,6 +40,8 @@ fn main() {
     perms.push("allow-query-workouts");
     #[cfg(feature = "heart-rate")]
     perms.push("allow-query-heart-rate-samples");
+    #[cfg(feature = "activity-summary")]
+    perms.push("allow-query-activity-summary");
 
     let perms_toml = format!(
         r#""$schema" = "schemas/schema.json"
@@ -98,11 +88,24 @@ permissions = [
     #[cfg(feature = "hrv")]
     android_perms.push("android.permission.health.READ_HEART_RATE_VARIABILITY");
     
-    #[cfg(feature = "workouts")]
+    // Exercise time is summed from exercise sessions.
+    #[cfg(any(feature = "workouts", feature = "exercise-time"))]
     android_perms.push("android.permission.health.READ_EXERCISE");
     
     #[cfg(feature = "sleep")]
     android_perms.push("android.permission.health.READ_SLEEP");
+
+    #[cfg(feature = "flights-climbed")]
+    android_perms.push("android.permission.health.READ_FLOORS_CLIMBED");
+
+    #[cfg(feature = "mindfulness")]
+    android_perms.push("android.permission.health.READ_MINDFULNESS");
+
+    #[cfg(feature = "oxygen-saturation")]
+    android_perms.push("android.permission.health.READ_OXYGEN_SATURATION");
+
+    #[cfg(feature = "respiratory-rate")]
+    android_perms.push("android.permission.health.READ_RESPIRATORY_RATE");
 
     let perm_lines: String = android_perms.iter()
         .map(|p| format!("    <uses-permission android:name=\"{p}\" />"))

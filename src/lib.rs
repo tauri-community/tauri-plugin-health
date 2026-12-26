@@ -55,14 +55,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::request_permissions,
             commands::check_permissions,
             commands::open_settings,
-            #[cfg(any(
-                feature = "steps",
-                feature = "distance",
-                feature = "active-calories",
-                feature = "total-calories",
-                feature = "resting-heart-rate",
-                feature = "hrv"
-            ))]
+            #[cfg(feature = "aggregated")]
             commands::query_aggregated,
             #[cfg(feature = "sleep")]
             commands::query_sleep,
@@ -70,6 +63,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::query_workouts,
             #[cfg(feature = "heart-rate")]
             commands::query_heart_rate_samples,
+            #[cfg(feature = "activity-summary")]
+            commands::query_activity_summary,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

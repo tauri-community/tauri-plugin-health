@@ -6,6 +6,7 @@
     checkPermissions,
     openSettings,
   } from '@sosweetham/tauri-plugin-health-api';
+  import ActivityRings from './lib/ActivityRings.svelte';
   import MetricCard from './lib/MetricCard.svelte';
   import SleepTimeline from './lib/SleepTimeline.svelte';
   import WorkoutsList from './lib/WorkoutsList.svelte';
@@ -20,6 +21,12 @@
     'heartRateVariability',
     'workouts',
     'sleep',
+    'flightsClimbed',
+    'exerciseTime',
+    'mindfulness',
+    'oxygenSaturation',
+    'respiratoryRate',
+    'activitySummary',
   ];
 
   let availability = $state(null);
@@ -117,6 +124,14 @@
     <MetricCard title="Heart rate" metric="heartRate" {range} />
     <MetricCard title="Resting heart rate" metric="restingHeartRate" {range} />
     <MetricCard title="HRV" metric="heartRateVariability" {range} />
+    <MetricCard title="Flights climbed" metric="flightsClimbed" {range} />
+    <MetricCard title="Exercise time" metric="exerciseTime" {range} />
+    <MetricCard title="Mindfulness" metric="mindfulness" {range} />
+    <MetricCard title="Oxygen saturation" metric="oxygenSaturation" {range} />
+    <MetricCard title="Respiratory rate" metric="respiratoryRate" {range} />
+    {#if availability.platform === 'ios'}
+      <ActivityRings {range} />
+    {/if}
     <SleepTimeline {range} />
     <WorkoutsList {range} />
   {/if}

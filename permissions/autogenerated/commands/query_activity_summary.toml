@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-query-activity-summary"
+description = "Enables the query_activity_summary command without any pre-configured scope."
+commands.allow = ["query_activity_summary"]
+
+[[permission]]
+identifier = "deny-query-activity-summary"
+description = "Denies the query_activity_summary command without any pre-configured scope."
+commands.deny = ["query_activity_summary"]

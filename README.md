@@ -10,9 +10,30 @@ Read-only health & fitness data for [Tauri 2](https://tauri.app) apps:
 - **Desktop** — graceful stubs: `isAvailable()` resolves
   `{ available: false, platform: 'unsupported' }`, queries reject.
 
-v1 metrics (read-only): **steps, distance, active/total calories, heart
-rate, resting heart rate, heart-rate variability, workouts, sleep with
-stages**.
+## Metrics
+
+Every metric has its own Cargo feature, and the feature decides which Android
+permission ends up in your manifest. The first nine are on by default. The
+others are off until you name them, so updating the plugin never makes your
+app ask for more health data.
+
+| Metric | Cargo feature | iOS reads | Android reads | Unit |
+| --- | --- | --- | --- | --- |
+| `steps` | `steps` | `stepCount` | `StepsRecord` | `count` |
+| `distance` | `distance` | `distanceWalkingRunning` | `DistanceRecord` | `m` |
+| `activeCalories` | `active-calories` | `activeEnergyBurned` | `ActiveCaloriesBurnedRecord` | `kcal` |
+| `totalCalories` | `total-calories` | active + basal energy | `TotalCaloriesBurnedRecord` | `kcal` |
+| `heartRate` | `heart-rate` | `heartRate` | `HeartRateRecord` | `bpm` |
+| `restingHeartRate` | `resting-heart-rate` | `restingHeartRate` | `RestingHeartRateRecord` | `bpm` |
+| `heartRateVariability` | `hrv` | `heartRateVariabilitySDNN` | `HeartRateVariabilityRmssdRecord` | `ms` |
+| `workouts` | `workouts` | `HKWorkout` | `ExerciseSessionRecord` | |
+| `sleep` | `sleep` | `sleepAnalysis` | `SleepSessionRecord` | |
+| `flightsClimbed` | `flights-climbed` (off) | `flightsClimbed` | `FloorsClimbedRecord` | `count` |
+| `exerciseTime` | `exercise-time` (off) | `appleExerciseTime` | length of `ExerciseSessionRecord`s | `min` |
+| `mindfulness` | `mindfulness` (off) | `mindfulSession` | `MindfulnessSessionRecord` | `min` |
+| `oxygenSaturation` | `oxygen-saturation` (off) | `oxygenSaturation` | `OxygenSaturationRecord` | `percent` |
+| `respiratoryRate` | `respiratory-rate` (off) | `respiratoryRate` | `RespiratoryRateRecord` | `breathsPerMinute` |
+| `activitySummary` | `activity-summary` (off) | `HKActivitySummary` | not available | |
 
 > **HRV platform contract.** iOS reads **SDNN**
 > (`heartRateVariabilitySDNN`), Android reads **RMSSD**
@@ -20,17 +41,21 @@ stages**.
 > across platforms or methods**. Every HRV bucket says which one it is in
 > `measure` (`'sdnn'` or `'rmssd'`). Treat HRV as baseline-relative only:
 > compare a value against the same user's rolling baseline on the same
-> device. Health Connect has no native HRV aggregate, so on Android
-> `queryAggregated` reads the raw records and buckets them itself (same
-> day/hour semantics).
+> device.
 
 ## Install
 
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-# Everything (default — all metrics):
+# The nine default metrics:
 tauri-plugin-health = { path = "..." }
+
+# The defaults plus blood oxygen and mindfulness:
+# tauri-plugin-health = { path = "...", features = ["oxygen-saturation", "mindfulness"] }
+
+# Every metric there is:
+# tauri-plugin-health = { path = "...", features = ["all"] }
 
 # Only sleep data:
 # tauri-plugin-health = { path = "...", default-features = false, features = ["sleep"] }
@@ -131,9 +156,24 @@ for (const session of sessions) {
 }
 ```
 
-All timestamps are **epoch milliseconds**. Units: steps `count`, distance
-`m`, calories `kcal`, heart rate / resting heart rate `bpm`, heart-rate
-variability `ms`.
+All timestamps are **epoch milliseconds**. The unit of each metric is in the
+[metrics table](#metrics) and in every bucket.
+
+### Activity rings (iOS only)
+
+```ts
+const { summaries } = await queryActivitySummary({
+  start: Date.now() - 7 * dayMs,
+  end: Date.now(),
+});
+for (const day of summaries) {
+  console.log(day.activeCalories, day.activeCaloriesGoal, day.exerciseMinutes, day.standHours);
+}
+```
+
+This needs the `activity-summary` Cargo feature and `'activitySummary'` in
+`requestPermissions`. Health Connect has no rings, so the command rejects on
+Android.
 
 ### Which record is this?
 
@@ -176,8 +216,16 @@ series of samples, and those share one `id`.
 - Heart-rate aggregates are integer bpm on Android, fractional on iOS.
 - **HRV is method-specific**: SDNN on iOS vs RMSSD on Android (see the
   banner up top) — baseline-relative comparisons only, never
-  cross-platform. Android HRV aggregates are computed by the plugin from
-  raw records (Health Connect has no HRV aggregate).
+  cross-platform.
+- **Averages computed by the plugin**: Health Connect has no aggregate for
+  HRV, oxygen saturation and respiratory rate. The plugin reads the raw
+  records and buckets them itself, with the same day and hour buckets.
+- **`exerciseTime` is not the same number on both platforms.** iOS counts
+  Apple's exercise minutes, Android adds up the length of the recorded
+  exercise sessions.
+- **`mindfulness` on Android** needs a Health Connect version that supports
+  mindfulness sessions. Without it, `queryAggregated` rejects and
+  `requestPermissions` leaves the metric out of `granted`.
 
 ## Wire types are generated — single source of truth
 

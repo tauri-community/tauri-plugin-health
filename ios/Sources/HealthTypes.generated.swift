@@ -4,6 +4,41 @@
 
 import Foundation
 
+/// One day of activity rings (iOS only).
+public struct ActivitySummary: Codable {
+	/// Epoch ms, device-local day bounds.
+	public let start: Int64
+	public let end: Int64
+	/// Move ring, in kcal.
+	public let activeCalories: Double
+	public let activeCaloriesGoal: Double
+	/// Move ring in minutes, set instead of the calories when the user's
+	/// move goal is a time (the default for children).
+	public let moveMinutes: Double?
+	public let moveMinutesGoal: Double?
+	/// Exercise ring.
+	public let exerciseMinutes: Double
+	/// Absent when the user has no exercise goal.
+	public let exerciseMinutesGoal: Double?
+	/// Stand ring.
+	public let standHours: Double
+	/// Absent when the user has no stand goal.
+	public let standHoursGoal: Double?
+
+	public init(start: Int64, end: Int64, activeCalories: Double, activeCaloriesGoal: Double, moveMinutes: Double?, moveMinutesGoal: Double?, exerciseMinutes: Double, exerciseMinutesGoal: Double?, standHours: Double, standHoursGoal: Double?) {
+		self.start = start
+		self.end = end
+		self.activeCalories = activeCalories
+		self.activeCaloriesGoal = activeCaloriesGoal
+		self.moveMinutes = moveMinutes
+		self.moveMinutesGoal = moveMinutesGoal
+		self.exerciseMinutes = exerciseMinutes
+		self.exerciseMinutesGoal = exerciseMinutesGoal
+		self.standHours = standHours
+		self.standHoursGoal = standHoursGoal
+	}
+}
+
 /// Unit of an aggregated value.
 public enum HealthUnit: String, Codable {
 	case count
@@ -13,6 +48,11 @@ public enum HealthUnit: String, Codable {
 	case bpm
 	/// Milliseconds (HRV).
 	case ms
+	/// Minutes.
+	case min
+	/// 0 to 100.
+	case percent
+	case breathsPerMinute
 }
 
 /// How a heart-rate-variability value was computed.
@@ -29,11 +69,14 @@ public struct AggregatedBucket: Codable {
 	public let end: Int64
 	/// steps: count; distance: meters; calories: kcal; heartRate /
 	/// restingHeartRate: avg bpm; heartRateVariability: avg ms (SDNN on
-	/// iOS, RMSSD on Android — baseline-relative comparisons only).
+	/// iOS, RMSSD on Android — baseline-relative comparisons only);
+	/// flightsClimbed: count; exerciseTime / mindfulness: minutes;
+	/// oxygenSaturation: avg percent; respiratoryRate: avg breaths per
+	/// minute.
 	public let value: Double
 	public let unit: HealthUnit
-	/// Heart metrics only (heartRate / restingHeartRate /
-	/// heartRateVariability).
+	/// Averaged metrics only (heartRate / restingHeartRate /
+	/// heartRateVariability / oxygenSaturation / respiratoryRate).
 	public let min: Double?
 	public let max: Double?
 	/// `heartRateVariability` only: which HRV measure `value` is.
@@ -165,6 +208,19 @@ public enum Metric: String, Codable, CaseIterable {
 	case heartRateVariability
 	case workouts
 	case sleep
+	/// Floors climbed.
+	case flightsClimbed
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions, so expect different numbers.
+	case exerciseTime
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	case mindfulness
+	/// Blood oxygen, in percent (0 to 100).
+	case oxygenSaturation
+	case respiratoryRate
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	case activitySummary
 }
 
 /// Whether `granted` reflects real per-metric grants.
@@ -187,6 +243,14 @@ public struct PermissionsResponse: Codable {
 	}
 }
 
+public struct QueryActivitySummaryResponse: Codable {
+	public let summaries: [ActivitySummary]
+
+	public init(summaries: [ActivitySummary]) {
+		self.summaries = summaries
+	}
+}
+
 /// Bucket size for aggregated queries (device-local calendar alignment).
 public enum Bucket: String, Codable {
 	case day
@@ -194,7 +258,8 @@ public enum Bucket: String, Codable {
 }
 
 public struct QueryAggregatedOptions: Codable {
-	/// Must be an aggregatable metric (not `workouts` / `sleep`).
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
 	public let metric: Metric
 	/// Epoch milliseconds, inclusive start.
 	public let start: Int64
