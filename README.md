@@ -11,6 +11,16 @@ you turn on [writing](#writing), metric by metric.
 - **Desktop** — graceful stubs: `isAvailable()` resolves
   `{ available: false, platform: 'unsupported' }`, queries reject.
 
+**Documentation:** [kodski.com/docs/health](https://www.kodski.com/docs/health)
+
+| | iOS | Android |
+| --- | --- | --- |
+| Asking for permission | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/allow-ios.webp" width="240" alt="The HealthKit sheet with a switch for heart rate, sleep, steps and workouts"> | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/allow-android.webp" width="240" alt="The Health Connect screen asking for the same data"> |
+| Steps, distance and calories | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/activity-ios.webp" width="240" alt="Bar charts for the last seven days on iOS"> | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/activity-android.webp" width="240" alt="The same charts on Android"> |
+| Sleep with stages | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/sleep-ios.webp" width="240" alt="Last night in blocks for awake, REM, light and deep on iOS"> | <img src="https://raw.githubusercontent.com/tauri-community/tauri-plugin-health/main/media/sleep-android.webp" width="240" alt="The same night on Android"> |
+
+The pictures show the [example app](#example-app) with its made-up sample data.
+
 ## Metrics
 
 Every metric has its own Cargo feature, and the feature decides which Android
@@ -457,7 +467,9 @@ series of samples, and those share one `id`.
   denials by design: `requestPermissions`/`checkPermissions` return
   `state: 'unknown'` on iOS and a denied metric just returns empty data.
   Treat "no data" as possibly-denied and offer `openSettings()`. Android
-  returns the real grant set (`state: 'exact'`).
+  returns the real grant set (`state: 'exact'`), and after two refusals it no
+  longer shows its screen, so offer `openSettings()` there too. On Android 13
+  and lower without Health Connect, `openSettings()` opens its store page.
 - **Health Connect history window**: by default an app can only read data
   from up to 30 days before its **first** permission grant. Older data is left
   out without an error. Ask for
@@ -490,7 +502,12 @@ series of samples, and those share one `id`.
 - **Day buckets on Android count from `start`**, on iOS they begin at
   midnight. Pass local midnight as `start` to get calendar days on both.
 - **Records at the edge of the range**: iOS returns sleep, workouts and heart
-  rate that overlap the range, Android those whose record starts inside it.
+  rate that overlap the range, Android those whose record starts inside it. A
+  night starts the day before it ends, so ask for sleep from the evening
+  before. From midnight, iOS cuts off the first stages and Android leaves the
+  night out.
+- **`distance` on iOS** is walking and running only. Android counts everything
+  that was recorded, bike rides included.
 - **`exerciseTime` is not the same number on both platforms.** iOS counts
   Apple's exercise minutes, Android adds up the recorded exercise sessions
   without their pauses.
@@ -527,10 +544,10 @@ variant in `models.rs` surfaces as a compile error in the Kotlin/Swift
 
 ## Example app
 
-`examples/tauri-app` — Svelte 5 demo with availability banner, permission
-flow, a button that writes a month of sample data, Today/7d/30d presets, bar
-charts per metric, a sleep-stage timeline, a workouts list, and a live list of
-what changed.
+`examples/tauri-app` is a small Svelte 5 app with tabs for activity, heart,
+sleep and workouts, and one for the rest: weeks, sources, rings and a live list
+of what changed. Under "Access" you pick what it may read, and "Fill with
+sample data" writes a made-up month so there is something to see.
 
 ```bash
 cd examples/tauri-app

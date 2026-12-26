@@ -13,6 +13,7 @@ keywords = ["tauri", "tauri-plugin", "healthkit", "health-connect", "fitness"]
 categories = ["api-bindings"]
 exclude = [
   "/examples",
+  "/media",
   "/dist-js",
   "/guest-js",
   "/node_modules",
