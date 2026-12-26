@@ -18,7 +18,9 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -407,7 +409,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         // by the Rust command before it reaches the bridge.
         Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
         Metric.Mindfulness,
-        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary ->
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary, Metric.WorkoutRoutes ->
             throw IllegalArgumentException("not an aggregatable metric: ${metric.string}")
     }
 
@@ -529,7 +531,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         )
         Metric.HeartRateVariability, Metric.OxygenSaturation, Metric.RespiratoryRate,
         Metric.Mindfulness,
-        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary -> null
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary, Metric.WorkoutRoutes -> null
     }
 
     @Command
@@ -645,6 +647,98 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: "queryWorkouts failed")
             }
         }
+    }
+
+    @Command
+    fun queryWorkoutDetail(invoke: Invoke) = workoutDetail(invoke, consent = null)
+
+    @ActivityCallback
+    fun onExerciseRouteResult(invoke: Invoke, result: ActivityResult) =
+        workoutDetail(invoke, consent = result)
+
+    /** [consent] is the answer to the route question, null before asking. */
+    private fun workoutDetail(invoke: Invoke, consent: ActivityResult?) {
+        val args = WireJson.parse<QueryWorkoutDetailOptions>(invoke.getRawArgs())
+        val healthClient = client ?: run {
+            invoke.reject("Health Connect is not available on this device")
+            return
+        }
+        scope.launch {
+            try {
+                val record = try {
+                    healthClient.readRecord(ExerciseSessionRecord::class, args.id).record
+                } catch (e: SecurityException) {
+                    throw e
+                } catch (e: Exception) {
+                    invoke.reject("no workout with id ${args.id} (${e.message})")
+                    return@launch
+                }
+                val contract = ExerciseRouteRequestContract()
+                val result = record.exerciseRouteResult
+                if (result is ExerciseRouteResult.ConsentRequired &&
+                    args.requestRouteConsent == true && consent == null
+                ) {
+                    startActivityForResult(
+                        invoke, contract.createIntent(activity, args.id), "onExerciseRouteResult",
+                    )
+                    return@launch
+                }
+                val route = when (result) {
+                    is ExerciseRouteResult.Data -> result.exerciseRoute
+                    else -> consent?.let { contract.parseResult(it.resultCode, it.data) }
+                }
+                invoke.resolveWire(
+                    WorkoutDetail(
+                        id = record.metadata.id,
+                        route = route?.let { HealthMapping.route(it) },
+                        routeStatus = when {
+                            route != null -> RouteStatus.Available
+                            result is ExerciseRouteResult.ConsentRequired ->
+                                RouteStatus.ConsentRequired
+                            else -> RouteStatus.None
+                        },
+                        laps = HealthMapping.laps(record.laps),
+                        segments = HealthMapping.segments(record.segments),
+                        pauses = HealthMapping.pauses(record.segments),
+                        stats = workoutStats(healthClient, record),
+                    ),
+                )
+            } catch (e: SecurityException) {
+                invoke.reject("permission not granted: ${e.message}")
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "queryWorkoutDetail failed")
+            }
+        }
+    }
+
+    /** Aggregates over the session's time, for the metrics we may read. */
+    private suspend fun workoutStats(
+        healthClient: HealthConnectClient,
+        record: ExerciseSessionRecord,
+    ): WorkoutStats {
+        val granted = healthClient.permissionController.getGrantedPermissions()
+        val metrics = listOf(
+            Metric.ActiveCalories, Metric.TotalCalories, Metric.Distance, Metric.Steps,
+            Metric.FlightsClimbed, Metric.HeartRate,
+        ).filter { HealthMapping.readPermission(it) in granted }
+        if (metrics.isEmpty()) return WorkoutStats()
+        val result = healthClient.aggregate(
+            AggregateRequest(
+                metrics = metrics.flatMap { aggregateMetricsFor(it) }.toSet(),
+                timeRangeFilter = TimeRangeFilter.between(record.startTime, record.endTime),
+            ),
+        )
+        return WorkoutStats(
+            activeCalories =
+                result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories,
+            totalCalories = result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories,
+            distanceMeters = result[DistanceRecord.DISTANCE_TOTAL]?.inMeters,
+            steps = result[StepsRecord.COUNT_TOTAL]?.toDouble(),
+            flightsClimbed = result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL],
+            avgHeartRate = result[HeartRateRecord.BPM_AVG]?.toDouble(),
+            minHeartRate = result[HeartRateRecord.BPM_MIN]?.toDouble(),
+            maxHeartRate = result[HeartRateRecord.BPM_MAX]?.toDouble(),
+        )
     }
 
     @Command

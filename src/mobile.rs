@@ -75,6 +75,15 @@ impl<R: Runtime> Health<R> {
             .run_mobile_plugin("queryWorkouts", options.into())
             .map_err(Into::into)
     }
+    #[cfg(feature = "workouts")]
+    pub fn query_workout_detail(
+        &self,
+        options: QueryWorkoutDetailOptions,
+    ) -> crate::Result<WorkoutDetail> {
+        self.0
+            .run_mobile_plugin("queryWorkoutDetail", options)
+            .map_err(Into::into)
+    }
     #[cfg(feature = "heart-rate")]
     pub fn query_heart_rate_samples(
         &self,

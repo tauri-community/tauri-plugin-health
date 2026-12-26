@@ -27,6 +27,7 @@ app ask for more health data.
 | `restingHeartRate` | `resting-heart-rate` | `restingHeartRate` | `RestingHeartRateRecord` | `bpm` |
 | `heartRateVariability` | `hrv` | `heartRateVariabilitySDNN` | `HeartRateVariabilityRmssdRecord` | `ms` |
 | `workouts` | `workouts` | `HKWorkout` | `ExerciseSessionRecord` | |
+| `workoutRoutes` | `workout-routes` (off) | `HKWorkoutRoute` | `ExerciseRoute` | |
 | `sleep` | `sleep` | `sleepAnalysis` | `SleepSessionRecord` | |
 | `flightsClimbed` | `flights-climbed` (off) | `flightsClimbed` | `FloorsClimbedRecord` | `count` |
 | `exerciseTime` | `exercise-time` (off) | `appleExerciseTime` | `ExerciseSessionRecord` lengths | `min` |
@@ -127,7 +128,7 @@ manually in the Health app (Browse → metric → Add Data).
 import {
   isAvailable, requestPermissions, queryAggregated,
   querySleep, queryWorkouts, queryHeartRateSamples, queryActivitySummary,
-  listSources, openSettings,
+  queryWorkoutDetail, listSources, openSettings,
 } from '@sosweetham/tauri-plugin-health-api';
 
 const { available, platform, reason } = await isAvailable();
@@ -199,6 +200,34 @@ filled in.
 On Android `listSources` looks through the records of the last 30 days unless
 you pass `start`, and `name` is only there when your app is allowed to see the
 other app ([package visibility](https://developer.android.com/training/package-visibility)).
+
+### Inside a workout
+
+```ts
+const { workouts } = await queryWorkouts({ start, end });
+const detail = await queryWorkoutDetail({ id: workouts[0].id });
+
+detail.route;    // [{ lat, lng, t, altitude?, ... }] or undefined
+detail.laps;     // [{ start, end, lengthMeters? }]
+detail.segments; // [{ start, end, rawSegmentType?, repetitions? }]
+detail.pauses;   // [{ start, end }]
+detail.stats;    // { avgHeartRate?, steps?, distanceMeters?, ... }
+```
+
+Laps, segments, pauses and stats come with the `workouts` metric. A stat is
+missing when there is no data for it or your app may not read that metric.
+
+Routes need the `workout-routes` Cargo feature. On iOS, add `'workoutRoutes'`
+to `requestPermissions`. Android leaves routes out of its permission screen and
+asks for them per workout: pass `requestRouteConsent: true` and Health Connect
+offers "Allow this route" (this one time) or "Allow all routes". That is a
+screen over your app, so do it when the user taps something.
+
+`routeStatus` tells you what happened:
+
+- `available`: the points are in `route`.
+- `none`: no route was recorded. On iOS it can also mean the user said no.
+- `consentRequired`: your app may not read the route yet.
 
 ### Activity rings (iOS only)
 

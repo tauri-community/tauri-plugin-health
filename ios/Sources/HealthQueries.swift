@@ -22,7 +22,7 @@ final class HealthQueries {
         Date(timeIntervalSince1970: Double(ms) / 1000)
     }
 
-    private static func ms(_ date: Date) -> Int64 {
+    static func ms(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
@@ -468,7 +468,7 @@ final class HealthQueries {
         }
     }
 
-    private static func workout(from workout: HKWorkout) -> Workout {
+    static func workout(from workout: HKWorkout) -> Workout {
         var calories: Double?
         if #available(iOS 16.0, *) {
             calories = workout.statistics(for: quantityType(.activeEnergyBurned))?

@@ -59,6 +59,13 @@ impl<R: Runtime> Health<R> {
     ) -> crate::Result<QueryWorkoutsResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
+    #[cfg(feature = "workouts")]
+    pub fn query_workout_detail(
+        &self,
+        _options: QueryWorkoutDetailOptions,
+    ) -> crate::Result<WorkoutDetail> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
     #[cfg(feature = "heart-rate")]
     pub fn query_heart_rate_samples(
         &self,

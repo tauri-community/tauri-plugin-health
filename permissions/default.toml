@@ -14,5 +14,6 @@ permissions = [
   "allow-query-aggregated",
   "allow-query-sleep",
   "allow-query-workouts",
+  "allow-query-workout-detail",
   "allow-query-heart-rate-samples",
 ]

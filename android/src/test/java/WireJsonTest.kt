@@ -145,6 +145,28 @@ class WireJsonTest {
     }
 
     @Test
+    fun `workout detail matches serde shape`() {
+        val json = WireJson.stringify(
+            WorkoutDetail(
+                id = "w-1",
+                routeStatus = RouteStatus.ConsentRequired,
+                laps = listOf(WorkoutLap(1L, 2L, lengthMeters = 400.0)),
+                segments = emptyList(),
+                pauses = emptyList(),
+                stats = WorkoutStats(avgHeartRate = 142.0),
+            ),
+        )
+        assertEquals(
+            tree(
+                """{"id":"w-1","routeStatus":"consentRequired",
+                   "laps":[{"start":1,"end":2,"lengthMeters":400.0}],
+                   "segments":[],"pauses":[],"stats":{"avgHeartRate":142.0}}""",
+            ),
+            tree(json),
+        )
+    }
+
+    @Test
     fun `sleep response nests stages`() {
         val json = WireJson.stringify(
             QuerySleepResponse(

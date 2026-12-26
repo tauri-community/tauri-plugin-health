@@ -11,6 +11,9 @@ import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseLap
+import androidx.health.connect.client.records.ExerciseRoute
+import androidx.health.connect.client.records.ExerciseSegment
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -42,7 +45,7 @@ object HealthMapping {
         Metric.RestingHeartRate -> RestingHeartRateRecord::class
         // RMSSD on Android (iOS reads SDNN) — baseline-relative only.
         Metric.HeartRateVariability -> HeartRateVariabilityRmssdRecord::class
-        Metric.Workouts -> ExerciseSessionRecord::class
+        Metric.Workouts, Metric.WorkoutRoutes -> ExerciseSessionRecord::class
         Metric.Sleep -> SleepSessionRecord::class
         Metric.FlightsClimbed -> FloorsClimbedRecord::class
         Metric.ExerciseTime -> ExerciseSessionRecord::class
@@ -52,8 +55,11 @@ object HealthMapping {
         Metric.ActivitySummary -> null
     }
 
-    fun readPermission(metric: Metric): String? =
-        recordType(metric)?.let { HealthPermission.getReadPermission(it) }
+    fun readPermission(metric: Metric): String? = when (metric) {
+        // Not in connect-client's HealthPermission.
+        Metric.WorkoutRoutes -> "android.permission.health.READ_EXERCISE_ROUTES"
+        else -> recordType(metric)?.let { HealthPermission.getReadPermission(it) }
+    }
 
     /** Wire unit per aggregatable metric. */
     fun unit(metric: Metric): HealthUnit = when (metric) {
@@ -66,7 +72,8 @@ object HealthMapping {
         Metric.ExerciseTime, Metric.Mindfulness -> HealthUnit.Min
         Metric.OxygenSaturation -> HealthUnit.Percent
         Metric.RespiratoryRate -> HealthUnit.BreathsPerMinute
-        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary -> HealthUnit.Count
+        Metric.Workouts, Metric.Sleep, Metric.ActivitySummary,
+        Metric.WorkoutRoutes -> HealthUnit.Count
     }
 
     fun recordingMethod(method: Int): RecordingMethod = when (method) {
@@ -131,5 +138,43 @@ object HealthMapping {
         ExerciseSessionRecord.EXERCISE_TYPE_GOLF -> ActivityType.Golf
         ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> ActivityType.Core
         else -> ActivityType.Other
+    }
+
+    fun laps(laps: List<ExerciseLap>): List<WorkoutLap> = laps.map {
+        WorkoutLap(
+            start = it.startTime.toEpochMilli(),
+            end = it.endTime.toEpochMilli(),
+            lengthMeters = it.length?.inMeters,
+        )
+    }
+
+    /** Health Connect stores pauses as segments; [pauses] has those. */
+    fun segments(segments: List<ExerciseSegment>): List<WorkoutSegment> =
+        segments.filterNot { isPause(it) }.map { segment ->
+            WorkoutSegment(
+                start = segment.startTime.toEpochMilli(),
+                end = segment.endTime.toEpochMilli(),
+                rawSegmentType = segment.segmentType.toLong(),
+                repetitions = segment.repetitions.toLong().takeIf { it > 0 },
+            )
+        }
+
+    fun pauses(segments: List<ExerciseSegment>): List<WorkoutPause> =
+        segments.filter { isPause(it) }.map {
+            WorkoutPause(it.startTime.toEpochMilli(), it.endTime.toEpochMilli())
+        }
+
+    private fun isPause(segment: ExerciseSegment) =
+        segment.segmentType == ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE
+
+    fun route(route: ExerciseRoute): List<RoutePoint> = route.route.map {
+        RoutePoint(
+            lat = it.latitude,
+            lng = it.longitude,
+            t = it.time.toEpochMilli(),
+            altitude = it.altitude?.inMeters,
+            horizontalAccuracy = it.horizontalAccuracy?.inMeters,
+            verticalAccuracy = it.verticalAccuracy?.inMeters,
+        )
     }
 }

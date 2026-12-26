@@ -121,7 +121,8 @@ enum class Metric(val string: String) {
 	@SerialName("flightsClimbed")
 	FlightsClimbed("flightsClimbed"),
 	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	/// the length of the exercise sessions, so expect different numbers.
+	/// the length of the exercise sessions without their pauses, so expect
+	/// different numbers.
 	@SerialName("exerciseTime")
 	ExerciseTime("exerciseTime"),
 	/// Minutes of mindfulness sessions. On Android this needs a Health
@@ -136,6 +137,12 @@ enum class Metric(val string: String) {
 	/// iOS only: the activity rings, read with `queryActivitySummary`.
 	@SerialName("activitySummary")
 	ActivitySummary("activitySummary"),
+	/// GPS routes of workouts, read with `queryWorkoutDetail`. Health
+	/// Connect has no switch for this in its permission screen: there it is
+	/// granted once the user picks "Allow all routes" on the screen that
+	/// `requestRouteConsent` opens.
+	@SerialName("workoutRoutes")
+	WorkoutRoutes("workoutRoutes"),
 }
 
 /// Bucket size for aggregated queries (device-local calendar alignment).
@@ -439,6 +446,16 @@ data class QuerySleepResponse (
 	val sessions: List<SleepSession>
 )
 
+@Serializable
+data class QueryWorkoutDetailOptions (
+	/// `Workout::id` from `queryWorkouts`.
+	val id: String,
+	/// Android only: when your app may not read the route yet, open Health
+	/// Connect's screen that asks for it. Without this, `routeStatus` is
+	/// `consentRequired`.
+	val requestRouteConsent: Boolean? = null
+)
+
 /// Cross-platform workout activity name. Platform exercise types without a
 /// common mapping report `other`; the platform-native value is always
 /// available in `Workout::raw_activity_type`.
@@ -532,5 +549,89 @@ data class RecordsQuery (
 @Serializable
 data class RequestPermissionsOptions (
 	val read: List<Metric>
+)
+
+@Serializable
+data class RoutePoint (
+	val lat: Double,
+	val lng: Double,
+	/// Epoch ms.
+	val t: Long,
+	/// Meters.
+	val altitude: Double? = null,
+	/// Meters.
+	val horizontalAccuracy: Double? = null,
+	/// Meters.
+	val verticalAccuracy: Double? = null
+)
+
+/// Why `route` is there or not.
+@Serializable
+enum class RouteStatus(val string: String) {
+	@SerialName("available")
+	Available("available"),
+	/// The workout has no route. On iOS this can also mean that the user
+	/// said no, HealthKit does not tell the two apart.
+	@SerialName("none")
+	None("none"),
+	/// There may be a route, but the user has not allowed your app to read
+	/// it. On iOS request the `workoutRoutes` metric, on Android pass
+	/// `requestRouteConsent`.
+	@SerialName("consentRequired")
+	ConsentRequired("consentRequired"),
+}
+
+@Serializable
+data class WorkoutLap (
+	val start: Long,
+	val end: Long,
+	/// On iOS this is the pool length of a swim.
+	val lengthMeters: Double? = null
+)
+
+@Serializable
+data class WorkoutSegment (
+	val start: Long,
+	val end: Long,
+	/// Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*.
+	val rawSegmentType: Long? = null,
+	/// Android only, for strength exercises.
+	val repetitions: Long? = null
+)
+
+@Serializable
+data class WorkoutPause (
+	val start: Long,
+	val end: Long
+)
+
+/// Totals and averages over the workout. A value is absent when there is no
+/// data for it, or when the app may not read that metric.
+@Serializable
+data class WorkoutStats (
+	/// kcal
+	val activeCalories: Double? = null,
+	/// kcal
+	val totalCalories: Double? = null,
+	val distanceMeters: Double? = null,
+	val steps: Double? = null,
+	val flightsClimbed: Double? = null,
+	/// bpm
+	val avgHeartRate: Double? = null,
+	val minHeartRate: Double? = null,
+	val maxHeartRate: Double? = null
+)
+
+@Serializable
+data class WorkoutDetail (
+	val id: String,
+	/// Present when `routeStatus` is `available`, in recorded order.
+	val route: List<RoutePoint>? = null,
+	val routeStatus: RouteStatus,
+	val laps: List<WorkoutLap>,
+	/// Without the pauses, which have their own list.
+	val segments: List<WorkoutSegment>,
+	val pauses: List<WorkoutPause>,
+	val stats: WorkoutStats
 )
 

@@ -17,7 +17,7 @@ fn main() {
     #[cfg(feature = "sleep")]
     commands.push("query_sleep");
     #[cfg(feature = "workouts")]
-    commands.push("query_workouts");
+    commands.extend(["query_workouts", "query_workout_detail"]);
     #[cfg(feature = "heart-rate")]
     commands.push("query_heart_rate_samples");
     #[cfg(feature = "activity-summary")]
@@ -39,7 +39,7 @@ fn main() {
     #[cfg(feature = "sleep")]
     perms.push("allow-query-sleep");
     #[cfg(feature = "workouts")]
-    perms.push("allow-query-workouts");
+    perms.extend(["allow-query-workouts", "allow-query-workout-detail"]);
     #[cfg(feature = "heart-rate")]
     perms.push("allow-query-heart-rate-samples");
     #[cfg(feature = "activity-summary")]
@@ -108,6 +108,9 @@ permissions = [
 
     #[cfg(feature = "respiratory-rate")]
     android_perms.push("android.permission.health.READ_RESPIRATORY_RATE");
+
+    #[cfg(feature = "workout-routes")]
+    android_perms.push("android.permission.health.READ_EXERCISE_ROUTES");
 
     let perm_lines: String = android_perms.iter()
         .map(|p| format!("    <uses-permission android:name=\"{p}\" />"))

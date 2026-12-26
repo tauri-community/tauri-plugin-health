@@ -46,6 +46,7 @@ extension Metric {
         case .oxygenSaturation: return [quantityType(.oxygenSaturation)]
         case .respiratoryRate: return [quantityType(.respiratoryRate)]
         case .activitySummary: return [HKObjectType.activitySummaryType()]
+        case .workoutRoutes: return [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
         }
     }
 
@@ -64,7 +65,7 @@ extension Metric {
         case .oxygenSaturation: return (.percent(), .percent)
         case .respiratoryRate:
             return (HKUnit.count().unitDivided(by: .minute()), .breathsPerMinute)
-        case .workouts, .sleep, .activitySummary: return (.count(), .count)  // unused
+        case .workouts, .sleep, .activitySummary, .workoutRoutes: return (.count(), .count)  // unused
         }
     }
 

@@ -64,11 +64,13 @@ mindfulness = ["aggregated"]
 oxygen-saturation = ["aggregated"]
 respiratory-rate = ["aggregated"]
 activity-summary = []
+workout-routes = ["workouts"]
 
 # Everything above.
 all = [
     "default", "flights-climbed", "exercise-time", "mindfulness",
-    "oxygen-saturation", "respiratory-rate", "activity-summary"
+    "oxygen-saturation", "respiratory-rate", "activity-summary",
+    "workout-routes"
 ]
 
 # Turned on by the metrics that `query_aggregated` can read. Not meant to be

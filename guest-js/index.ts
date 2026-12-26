@@ -10,6 +10,7 @@ import type {
   QueryHeartRateSamplesResponse,
   QuerySleepResponse,
   QueryWorkoutsResponse,
+  WorkoutDetail,
 } from './bindings';
 
 // All wire types are generated from the plugin's src/models.rs by typeshare
@@ -19,7 +20,10 @@ export * from './bindings';
 /** Metrics usable with {@link queryAggregated}. */
 export type AggregatableMetric = Exclude<
   Metric,
-  Metric.Workouts | Metric.Sleep | Metric.ActivitySummary
+  | Metric.Workouts
+  | Metric.Sleep
+  | Metric.ActivitySummary
+  | Metric.WorkoutRoutes
 >;
 
 /**
@@ -125,6 +129,21 @@ export async function queryWorkouts(options: {
   sources?: string[];
 }): Promise<QueryWorkoutsResponse> {
   return await invoke('plugin:health|query_workouts', { options });
+}
+
+/**
+ * Route, laps, segments, pauses and stats of one workout, by the `id` that
+ * {@link queryWorkouts} returned. Rejects when there is no such workout.
+ *
+ * Routes need the `workout-routes` Cargo feature. On iOS, ask for the
+ * `workoutRoutes` metric in {@link requestPermissions}. Android has its own
+ * screen for routes, which `requestRouteConsent` opens when it is needed.
+ */
+export async function queryWorkoutDetail(options: {
+  id: string;
+  requestRouteConsent?: boolean;
+}): Promise<WorkoutDetail> {
+  return await invoke('plugin:health|query_workout_detail', { options });
 }
 
 /**

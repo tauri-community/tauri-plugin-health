@@ -199,3 +199,31 @@ button.active {
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
+
+.route {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  background: rgba(120, 120, 128, 0.12);
+  border-radius: 10px;
+}
+
+.route polyline {
+  fill: none;
+  stroke: #2f6fed;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route circle {
+  fill: #34c759;
+}
+
+.workout-toggle {
+  align-self: flex-start;
+  padding: 0;
+  margin: 0;
+  background: none;
+  font-weight: 700;
+}

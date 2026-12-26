@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-query-workout-detail"
+description = "Enables the query_workout_detail command without any pre-configured scope."
+commands.allow = ["query_workout_detail"]
+
+[[permission]]
+identifier = "deny-query-workout-detail"
+description = "Denies the query_workout_detail command without any pre-configured scope."
+commands.deny = ["query_workout_detail"]

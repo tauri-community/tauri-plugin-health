@@ -28,6 +28,7 @@
     'oxygenSaturation',
     'respiratoryRate',
     'activitySummary',
+    'workoutRoutes',
   ];
 
   let availability = $state(null);
@@ -37,7 +38,11 @@
   /** 'today' | '7d' | '30d' | '12w' */
   let preset = $state('7d');
 
+  /** Goes up when the permissions change, so every card asks again. */
+  let refresh = $state(0);
+
   const range = $derived.by(() => {
+    refresh;
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const dayMs = 24 * 60 * 60 * 1000;
@@ -67,6 +72,7 @@
     permissionError = '';
     try {
       permissions = await requestPermissions({ read: ALL_METRICS });
+      refresh += 1;
     } catch (e) {
       permissionError = String(e);
     }

@@ -1,7 +1,11 @@
 <script>
   import { queryWorkouts } from '@sosweetham/tauri-plugin-health-api';
 
+  import WorkoutDetail from './WorkoutDetail.svelte';
+
   let { range } = $props();
+
+  let openId = $state(null);
 
   let workouts = $state([]);
   let error = $state('');
@@ -43,7 +47,13 @@
   {:else}
     {#each workouts as workout (workout.id ?? workout.start)}
       <div class="workout">
-        <strong>{workout.activityType}</strong>
+        <button
+          class="workout-toggle"
+          aria-expanded={openId === workout.id}
+          onclick={() => (openId = openId === workout.id ? null : workout.id)}
+        >
+          {workout.activityType} {openId === workout.id ? '▾' : '▸'}
+        </button>
         <span class="muted">
           {fmtDate(workout.start)} · {fmtDuration(workout.durationSec)}
           {#if workout.calories}· {Math.round(workout.calories)} kcal{/if}
@@ -56,6 +66,9 @@
           {/if}
           {#if workout.recordingMethod === 'manual'}· added by hand{/if}
         </span>
+        {#if openId === workout.id}
+          <WorkoutDetail id={workout.id} />
+        {/if}
       </div>
     {/each}
   {/if}

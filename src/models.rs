@@ -35,7 +35,8 @@ pub enum Metric {
     /// Floors climbed.
     FlightsClimbed,
     /// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-    /// the length of the exercise sessions, so expect different numbers.
+    /// the length of the exercise sessions without their pauses, so expect
+    /// different numbers.
     ExerciseTime,
     /// Minutes of mindfulness sessions. On Android this needs a Health
     /// Connect version that knows mindfulness sessions.
@@ -45,6 +46,11 @@ pub enum Metric {
     RespiratoryRate,
     /// iOS only: the activity rings, read with `queryActivitySummary`.
     ActivitySummary,
+    /// GPS routes of workouts, read with `queryWorkoutDetail`. Health
+    /// Connect has no switch for this in its permission screen: there it is
+    /// granted once the user picks "Allow all routes" on the screen that
+    /// `requestRouteConsent` opens.
+    WorkoutRoutes,
 }
 
 impl Metric {
@@ -52,7 +58,7 @@ impl Metric {
     pub fn is_aggregatable(self) -> bool {
         !matches!(
             self,
-            Metric::Workouts | Metric::Sleep | Metric::ActivitySummary
+            Metric::Workouts | Metric::Sleep | Metric::ActivitySummary | Metric::WorkoutRoutes
         )
     }
 }
@@ -643,6 +649,138 @@ pub struct QueryHeartRateSamplesResponse {
     pub samples: Vec<HeartRateSample>,
 }
 
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryWorkoutDetailOptions {
+    /// `Workout::id` from `queryWorkouts`.
+    pub id: String,
+    /// Android only: when your app may not read the route yet, open Health
+    /// Connect's screen that asks for it. Without this, `routeStatus` is
+    /// `consentRequired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_route_consent: Option<bool>,
+}
+
+/// Why `route` is there or not.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RouteStatus {
+    Available,
+    /// The workout has no route. On iOS this can also mean that the user
+    /// said no, HealthKit does not tell the two apart.
+    None,
+    /// There may be a route, but the user has not allowed your app to read
+    /// it. On iOS request the `workoutRoutes` metric, on Android pass
+    /// `requestRouteConsent`.
+    ConsentRequired,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutePoint {
+    pub lat: f64,
+    pub lng: f64,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub t: i64,
+    /// Meters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude: Option<f64>,
+    /// Meters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizontal_accuracy: Option<f64>,
+    /// Meters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_accuracy: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkoutLap {
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// On iOS this is the pool length of a swim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_meters: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkoutSegment {
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_segment_type: Option<i64>,
+    /// Android only, for strength exercises.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repetitions: Option<i64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkoutPause {
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+}
+
+/// Totals and averages over the workout. A value is absent when there is no
+/// data for it, or when the app may not read that metric.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkoutStats {
+    /// kcal
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_calories: Option<f64>,
+    /// kcal
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_calories: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_meters: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flights_climbed: Option<f64>,
+    /// bpm
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_heart_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_heart_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_heart_rate: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkoutDetail {
+    pub id: String,
+    /// Present when `routeStatus` is `available`, in recorded order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Vec<RoutePoint>>,
+    pub route_status: RouteStatus,
+    pub laps: Vec<WorkoutLap>,
+    /// Without the pauses, which have their own list.
+    pub segments: Vec<WorkoutSegment>,
+    pub pauses: Vec<WorkoutPause>,
+    pub stats: WorkoutStats,
+}
+
 /// One day of activity rings (iOS only).
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -696,7 +834,12 @@ mod tests {
         ] {
             assert!(metric.is_aggregatable(), "{metric:?}");
         }
-        for metric in [Metric::Workouts, Metric::Sleep, Metric::ActivitySummary] {
+        for metric in [
+            Metric::Workouts,
+            Metric::Sleep,
+            Metric::ActivitySummary,
+            Metric::WorkoutRoutes,
+        ] {
             assert!(!metric.is_aggregatable(), "{metric:?}");
         }
     }

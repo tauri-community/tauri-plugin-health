@@ -112,6 +112,18 @@ class HealthPlugin: Plugin {
         }
     }
 
+    @objc public func queryWorkoutDetail(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(QueryWorkoutDetailOptions.self)
+        queries.workoutDetail(id: args.id) { result in
+            switch result {
+            case .success(let detail):
+                invoke.resolve(detail)
+            case .failure(let error):
+                invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc public func queryHeartRateSamples(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(HeartRateSamplesQuery.self)
         queries.heartRateSamples(

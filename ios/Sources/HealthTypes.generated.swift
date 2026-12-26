@@ -118,7 +118,8 @@ public enum Metric: String, Codable, CaseIterable {
 	/// Floors climbed.
 	case flightsClimbed
 	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	/// the length of the exercise sessions, so expect different numbers.
+	/// the length of the exercise sessions without their pauses, so expect
+	/// different numbers.
 	case exerciseTime
 	/// Minutes of mindfulness sessions. On Android this needs a Health
 	/// Connect version that knows mindfulness sessions.
@@ -128,6 +129,11 @@ public enum Metric: String, Codable, CaseIterable {
 	case respiratoryRate
 	/// iOS only: the activity rings, read with `queryActivitySummary`.
 	case activitySummary
+	/// GPS routes of workouts, read with `queryWorkoutDetail`. Health
+	/// Connect has no switch for this in its permission screen: there it is
+	/// granted once the user picks "Allow all routes" on the screen that
+	/// `requestRouteConsent` opens.
+	case workoutRoutes
 }
 
 /// Bucket size for aggregated queries (device-local calendar alignment).
@@ -484,6 +490,20 @@ public struct QuerySleepResponse: Codable {
 	}
 }
 
+public struct QueryWorkoutDetailOptions: Codable {
+	/// `Workout::id` from `queryWorkouts`.
+	public let id: String
+	/// Android only: when your app may not read the route yet, open Health
+	/// Connect's screen that asks for it. Without this, `routeStatus` is
+	/// `consentRequired`.
+	public let requestRouteConsent: Bool?
+
+	public init(id: String, requestRouteConsent: Bool?) {
+		self.id = id
+		self.requestRouteConsent = requestRouteConsent
+	}
+}
+
 /// Cross-platform workout activity name. Platform exercise types without a
 /// common mapping report `other`; the platform-native value is always
 /// available in `Workout::raw_activity_type`.
@@ -580,5 +600,127 @@ public struct RequestPermissionsOptions: Codable {
 
 	public init(read: [Metric]) {
 		self.read = read
+	}
+}
+
+public struct RoutePoint: Codable {
+	public let lat: Double
+	public let lng: Double
+	/// Epoch ms.
+	public let t: Int64
+	/// Meters.
+	public let altitude: Double?
+	/// Meters.
+	public let horizontalAccuracy: Double?
+	/// Meters.
+	public let verticalAccuracy: Double?
+
+	public init(lat: Double, lng: Double, t: Int64, altitude: Double?, horizontalAccuracy: Double?, verticalAccuracy: Double?) {
+		self.lat = lat
+		self.lng = lng
+		self.t = t
+		self.altitude = altitude
+		self.horizontalAccuracy = horizontalAccuracy
+		self.verticalAccuracy = verticalAccuracy
+	}
+}
+
+/// Why `route` is there or not.
+public enum RouteStatus: String, Codable {
+	case available
+	/// The workout has no route. On iOS this can also mean that the user
+	/// said no, HealthKit does not tell the two apart.
+	case none
+	/// There may be a route, but the user has not allowed your app to read
+	/// it. On iOS request the `workoutRoutes` metric, on Android pass
+	/// `requestRouteConsent`.
+	case consentRequired
+}
+
+public struct WorkoutLap: Codable {
+	public let start: Int64
+	public let end: Int64
+	/// On iOS this is the pool length of a swim.
+	public let lengthMeters: Double?
+
+	public init(start: Int64, end: Int64, lengthMeters: Double?) {
+		self.start = start
+		self.end = end
+		self.lengthMeters = lengthMeters
+	}
+}
+
+public struct WorkoutSegment: Codable {
+	public let start: Int64
+	public let end: Int64
+	/// Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*.
+	public let rawSegmentType: Int64?
+	/// Android only, for strength exercises.
+	public let repetitions: Int64?
+
+	public init(start: Int64, end: Int64, rawSegmentType: Int64?, repetitions: Int64?) {
+		self.start = start
+		self.end = end
+		self.rawSegmentType = rawSegmentType
+		self.repetitions = repetitions
+	}
+}
+
+public struct WorkoutPause: Codable {
+	public let start: Int64
+	public let end: Int64
+
+	public init(start: Int64, end: Int64) {
+		self.start = start
+		self.end = end
+	}
+}
+
+/// Totals and averages over the workout. A value is absent when there is no
+/// data for it, or when the app may not read that metric.
+public struct WorkoutStats: Codable {
+	/// kcal
+	public let activeCalories: Double?
+	/// kcal
+	public let totalCalories: Double?
+	public let distanceMeters: Double?
+	public let steps: Double?
+	public let flightsClimbed: Double?
+	/// bpm
+	public let avgHeartRate: Double?
+	public let minHeartRate: Double?
+	public let maxHeartRate: Double?
+
+	public init(activeCalories: Double?, totalCalories: Double?, distanceMeters: Double?, steps: Double?, flightsClimbed: Double?, avgHeartRate: Double?, minHeartRate: Double?, maxHeartRate: Double?) {
+		self.activeCalories = activeCalories
+		self.totalCalories = totalCalories
+		self.distanceMeters = distanceMeters
+		self.steps = steps
+		self.flightsClimbed = flightsClimbed
+		self.avgHeartRate = avgHeartRate
+		self.minHeartRate = minHeartRate
+		self.maxHeartRate = maxHeartRate
+	}
+}
+
+public struct WorkoutDetail: Codable {
+	public let id: String
+	/// Present when `routeStatus` is `available`, in recorded order.
+	public let route: [RoutePoint]?
+	public let routeStatus: RouteStatus
+	public let laps: [WorkoutLap]
+	/// Without the pauses, which have their own list.
+	public let segments: [WorkoutSegment]
+	public let pauses: [WorkoutPause]
+	public let stats: WorkoutStats
+
+	public init(id: String, route: [RoutePoint]?, routeStatus: RouteStatus, laps: [WorkoutLap], segments: [WorkoutSegment], pauses: [WorkoutPause], stats: WorkoutStats) {
+		self.id = id
+		self.route = route
+		self.routeStatus = routeStatus
+		self.laps = laps
+		self.segments = segments
+		self.pauses = pauses
+		self.stats = stats
 	}
 }

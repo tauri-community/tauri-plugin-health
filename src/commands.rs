@@ -53,6 +53,15 @@ pub(crate) async fn query_workouts<R: Runtime>(
     app.health().query_workouts(options)
 }
 
+#[cfg(feature = "workouts")]
+#[command]
+pub(crate) async fn query_workout_detail<R: Runtime>(
+    app: AppHandle<R>,
+    options: QueryWorkoutDetailOptions,
+) -> Result<WorkoutDetail> {
+    app.health().query_workout_detail(options)
+}
+
 #[cfg(feature = "heart-rate")]
 #[command]
 pub(crate) async fn query_heart_rate_samples<R: Runtime>(

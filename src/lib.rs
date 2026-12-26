@@ -62,6 +62,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::query_sleep,
             #[cfg(feature = "workouts")]
             commands::query_workouts,
+            #[cfg(feature = "workouts")]
+            commands::query_workout_detail,
             #[cfg(feature = "heart-rate")]
             commands::query_heart_rate_samples,
             #[cfg(feature = "activity-summary")]

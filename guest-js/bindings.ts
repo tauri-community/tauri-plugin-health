@@ -102,7 +102,8 @@ export enum Metric {
 	FlightsClimbed = "flightsClimbed",
 	/**
 	 * Minutes of exercise. iOS reads Apple exercise minutes, Android sums
-	 * the length of the exercise sessions, so expect different numbers.
+	 * the length of the exercise sessions without their pauses, so expect
+	 * different numbers.
 	 */
 	ExerciseTime = "exerciseTime",
 	/**
@@ -115,6 +116,13 @@ export enum Metric {
 	RespiratoryRate = "respiratoryRate",
 	/** iOS only: the activity rings, read with `queryActivitySummary`. */
 	ActivitySummary = "activitySummary",
+	/**
+	 * GPS routes of workouts, read with `queryWorkoutDetail`. Health
+	 * Connect has no switch for this in its permission screen: there it is
+	 * granted once the user picks "Allow all routes" on the screen that
+	 * `requestRouteConsent` opens.
+	 */
+	WorkoutRoutes = "workoutRoutes",
 }
 
 /** Bucket size for aggregated queries (device-local calendar alignment). */
@@ -389,6 +397,17 @@ export interface QuerySleepResponse {
 	sessions: SleepSession[];
 }
 
+export interface QueryWorkoutDetailOptions {
+	/** `Workout::id` from `queryWorkouts`. */
+	id: string;
+	/**
+	 * Android only: when your app may not read the route yet, open Health
+	 * Connect's screen that asks for it. Without this, `routeStatus` is
+	 * `consentRequired`.
+	 */
+	requestRouteConsent?: boolean;
+}
+
 /**
  * Cross-platform workout activity name. Platform exercise types without a
  * common mapping report `other`; the platform-native value is always
@@ -465,5 +484,85 @@ export interface RecordsQuery {
 
 export interface RequestPermissionsOptions {
 	read: Metric[];
+}
+
+export interface RoutePoint {
+	lat: number;
+	lng: number;
+	/** Epoch ms. */
+	t: number;
+	/** Meters. */
+	altitude?: number;
+	/** Meters. */
+	horizontalAccuracy?: number;
+	/** Meters. */
+	verticalAccuracy?: number;
+}
+
+/** Why `route` is there or not. */
+export enum RouteStatus {
+	Available = "available",
+	/**
+	 * The workout has no route. On iOS this can also mean that the user
+	 * said no, HealthKit does not tell the two apart.
+	 */
+	None = "none",
+	/**
+	 * There may be a route, but the user has not allowed your app to read
+	 * it. On iOS request the `workoutRoutes` metric, on Android pass
+	 * `requestRouteConsent`.
+	 */
+	ConsentRequired = "consentRequired",
+}
+
+export interface WorkoutLap {
+	start: number;
+	end: number;
+	/** On iOS this is the pool length of a swim. */
+	lengthMeters?: number;
+}
+
+export interface WorkoutSegment {
+	start: number;
+	end: number;
+	/** Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*. */
+	rawSegmentType?: number;
+	/** Android only, for strength exercises. */
+	repetitions?: number;
+}
+
+export interface WorkoutPause {
+	start: number;
+	end: number;
+}
+
+/**
+ * Totals and averages over the workout. A value is absent when there is no
+ * data for it, or when the app may not read that metric.
+ */
+export interface WorkoutStats {
+	/** kcal */
+	activeCalories?: number;
+	/** kcal */
+	totalCalories?: number;
+	distanceMeters?: number;
+	steps?: number;
+	flightsClimbed?: number;
+	/** bpm */
+	avgHeartRate?: number;
+	minHeartRate?: number;
+	maxHeartRate?: number;
+}
+
+export interface WorkoutDetail {
+	id: string;
+	/** Present when `routeStatus` is `available`, in recorded order. */
+	route?: RoutePoint[];
+	routeStatus: RouteStatus;
+	laps: WorkoutLap[];
+	/** Without the pauses, which have their own list. */
+	segments: WorkoutSegment[];
+	pauses: WorkoutPause[];
+	stats: WorkoutStats;
 }
 
