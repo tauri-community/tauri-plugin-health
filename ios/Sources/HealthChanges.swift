@@ -188,24 +188,16 @@ extension HealthQueries {
     }
 
     private static func record(_ sample: HKSample, metric: Metric) -> HealthRecord {
-        var value: Double?
+        let value = value(of: sample, metric: metric)
         var readings: [SeriesReading]?
         var workout: Workout?
         var stages: [SleepStageSample]?
-        if let sample = sample as? HKQuantitySample {
-            let reading = sample.quantity.doubleValue(for: metric.unit.0) * metric.scale
-            value = reading
-            if metric == .heartRate {
-                readings = [SeriesReading(timestamp: ms(sample.startDate), value: reading)]
-            }
+        if metric == .heartRate, let value {
+            readings = [SeriesReading(timestamp: ms(sample.startDate), value: value)]
         } else if let sample = sample as? HKWorkout {
             workout = Self.workout(from: sample)
-        } else if let sample = sample as? HKCategorySample {
-            if metric == .sleep {
-                stages = [stage(from: sample)]
-            } else {
-                value = sample.endDate.timeIntervalSince(sample.startDate) / 60
-            }
+        } else if metric == .sleep, let sample = sample as? HKCategorySample {
+            stages = [stage(from: sample)]
         }
         return HealthRecord(
             metric: metric,

@@ -13,6 +13,7 @@ import type {
   QueryActivitySummaryResponse,
   QueryAggregatedResponse,
   QueryHeartRateSamplesResponse,
+  QuerySamplesResponse,
   QuerySleepResponse,
   QueryWorkoutsResponse,
   RecordingMethod,
@@ -27,7 +28,7 @@ import type {
 // (`pnpm generate-types`) — edit the Rust types, not bindings.ts.
 export * from './bindings';
 
-/** Metrics usable with {@link queryAggregated}. */
+/** Metrics usable with {@link queryAggregated} and {@link querySamples}. */
 export type AggregatableMetric = Exclude<
   Metric,
   | Metric.Workouts
@@ -199,6 +200,26 @@ export async function queryHeartRateSamples(options: {
   sources?: string[];
 }): Promise<QueryHeartRateSamplesResponse> {
   return await invoke('plugin:health|query_heart_rate_samples', { options });
+}
+
+/**
+ * The stored samples of a metric, one by one, oldest first. Takes every metric
+ * that {@link queryAggregated} takes. A sample belongs to the range when it
+ * starts inside it. `limit` keeps the most recent N (default 1000).
+ *
+ * Phone and watch can both record the same steps, distance and calories, and
+ * these samples have not been merged: use {@link queryAggregated} for totals.
+ * `totalCalories` on iOS returns the active and the basal samples, which are
+ * parts of the total.
+ */
+export async function querySamples(options: {
+  metric: Like<AggregatableMetric>;
+  start: number;
+  end: number;
+  limit?: number;
+  sources?: string[];
+}): Promise<QuerySamplesResponse> {
+  return await invoke('plugin:health|query_samples', { options });
 }
 
 /**

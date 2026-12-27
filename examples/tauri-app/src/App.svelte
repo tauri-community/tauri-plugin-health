@@ -7,6 +7,7 @@
   } from '@sosweetham/tauri-plugin-health-api';
   import Access from './lib/Access.svelte';
   import ActivityRings from './lib/ActivityRings.svelte';
+  import LatestReadings from './lib/LatestReadings.svelte';
   import MetricCard from './lib/MetricCard.svelte';
   import SampleData from './lib/SampleData.svelte';
   import SleepTimeline from './lib/SleepTimeline.svelte';
@@ -153,6 +154,7 @@
       <MetricCard title="Mindfulness" metric="mindfulness" {range} />
       <MetricCard title="Oxygen saturation" metric="oxygenSaturation" {range} />
       <MetricCard title="Respiratory rate" metric="respiratoryRate" {range} />
+      <LatestReadings {range} />
     {/if}
   {/if}
 </main>

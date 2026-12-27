@@ -16,6 +16,7 @@ permissions = [
   "allow-start-watching",
   "allow-stop-watching",
   "allow-query-aggregated",
+  "allow-query-samples",
   "allow-query-sleep",
   "allow-query-workouts",
   "allow-query-workout-detail",

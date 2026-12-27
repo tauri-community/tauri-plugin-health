@@ -72,6 +72,13 @@ impl<R: Runtime> Health<R> {
             .run_mobile_plugin("queryAggregated", options)
             .map_err(Into::into)
     }
+    #[cfg(feature = "aggregated")]
+    pub fn query_samples(&self, options: SamplesQuery) -> crate::Result<QuerySamplesResponse> {
+        options.validate()?;
+        self.0
+            .run_mobile_plugin("querySamples", options)
+            .map_err(Into::into)
+    }
     #[cfg(feature = "sleep")]
     pub fn query_sleep(
         &self,

@@ -433,6 +433,30 @@ export interface HealthDataChanged {
 	metrics: Metric[];
 }
 
+/** One stored value, as an app or a device recorded it. */
+export interface HealthSample {
+	/**
+	 * Record id. On Android the heart rate samples of one record share it:
+	 * use `id` together with `start` to identify one sample.
+	 */
+	id: string;
+	/** Epoch ms. */
+	start: number;
+	/** Epoch ms. The same as `start` for a single reading. */
+	end: number;
+	value: number;
+	unit: HealthUnit;
+	/** `heartRateVariability` only. */
+	measure?: HrvMeasure;
+	/** Recording app/device name (iOS) or package (Android). */
+	source?: string;
+	/** Stable id of the source app: bundle id (iOS) or package (Android). */
+	sourceId?: string;
+	/** The recording device, when the platform knows it. */
+	device?: HealthDevice;
+	recordingMethod?: RecordingMethod;
+}
+
 /** An app or device that wrote health records. */
 export interface HealthSource {
 	/** Bundle id (iOS) or package (Android). This is what `sources` takes. */
@@ -613,6 +637,11 @@ export interface QueryRangeOptions {
 	end: number;
 }
 
+export interface QuerySamplesResponse {
+	/** Oldest first. */
+	samples: HealthSample[];
+}
+
 export interface SleepSession {
 	start: number;
 	end: number;
@@ -682,6 +711,23 @@ export interface RoutePoint {
 	horizontalAccuracy?: number;
 	/** Meters. */
 	verticalAccuracy?: number;
+}
+
+/** Options of `query_samples`. */
+export interface SamplesQuery {
+	/** Any metric that `query_aggregated` takes. */
+	metric: Metric;
+	/** Epoch milliseconds, inclusive start. */
+	start: number;
+	/** Epoch milliseconds, exclusive end. */
+	end: number;
+	/** Max samples returned (most recent kept). Default 1000. */
+	limit?: number;
+	/**
+	 * Only return samples from these sources (`HealthSource::id`). Leave
+	 * out, or empty, for all of them.
+	 */
+	sources?: string[];
 }
 
 export interface WatchOptions {

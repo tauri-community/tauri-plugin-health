@@ -413,17 +413,20 @@ final class HealthQueries {
 
     // MARK: samples
 
-    /// Samples overlapping [start, end), oldest first unless `newestFirst`.
+    /// Samples overlapping [start, end), or with `startingInside` only those
+    /// that start in it. Oldest first unless `newestFirst`.
     private func samples(
         of type: HKSampleType, start: Date, end: Date, sources: [String]?,
         limit: Int = HKObjectQueryNoLimit, newestFirst: Bool = false,
+        startingInside: Bool = false,
         completion: @escaping (Result<[HKSample], Error>) -> Void
     ) {
-        let range = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let range = HKQuery.predicateForSamples(
+            withStart: start, end: end, options: startingInside ? .strictStartDate : [])
         let sort =
-            newestFirst
+            newestFirst && !startingInside
             ? NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
-            : NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+            : NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: !newestFirst)
         narrow(range, to: sources, types: [type]) { result in
             switch result {
             case .failure(let error): completion(.failure(error))
@@ -569,5 +572,72 @@ final class HealthQueries {
                     }
                 })
         }
+    }
+
+    // MARK: samples of any metric with a value
+
+    func samples(
+        _ query: SamplesQuery, completion: @escaping (Result<[HealthSample], Error>) -> Void
+    ) {
+        let limit = Int(query.limit ?? 1000)
+        // HealthKit takes 0 for no limit.
+        guard limit > 0 else {
+            completion(.success([]))
+            return
+        }
+        // Total calories are active + basal, every other metric has one type.
+        let types = query.metric.objectTypes.compactMap { $0 as? HKSampleType }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var all: [HKSample] = []
+        var firstError: Error?
+        for type in types {
+            group.enter()
+            samples(
+                of: type, start: Self.date(query.start), end: Self.date(query.end),
+                sources: query.sources, limit: limit, newestFirst: true, startingInside: true
+            ) { result in
+                lock.lock()
+                switch result {
+                case .success(let samples): all += samples
+                case .failure(let error): firstError = firstError ?? error
+                }
+                lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .global()) {
+            if let error = firstError {
+                completion(.failure(error))
+                return
+            }
+            let newest = all.sorted { $0.startDate < $1.startDate }.suffix(limit)
+            completion(.success(newest.compactMap { Self.sample($0, metric: query.metric) }))
+        }
+    }
+
+    private static func sample(_ sample: HKSample, metric: Metric) -> HealthSample? {
+        guard let value = value(of: sample, metric: metric) else { return nil }
+        return HealthSample(
+            id: sample.uuid.uuidString,
+            start: ms(sample.startDate),
+            end: ms(sample.endDate),
+            value: value,
+            unit: metric.unit.1,
+            measure: metric == .heartRateVariability ? .sdnn : nil,
+            source: sample.sourceRevision.source.name,
+            sourceId: sample.sourceRevision.source.bundleIdentifier,
+            device: device(of: sample),
+            recordingMethod: recordingMethod(of: sample))
+    }
+
+    /// The value in the unit of the metric: a quantity, or the length of a
+    /// mindful session. Nil for sleep and workouts.
+    static func value(of sample: HKSample, metric: Metric) -> Double? {
+        if let sample = sample as? HKQuantitySample {
+            return sample.quantity.doubleValue(for: metric.unit.0) * metric.scale
+        }
+        guard metric == .mindfulness else { return nil }
+        return sample.endDate.timeIntervalSince(sample.startDate) / 60
     }
 }

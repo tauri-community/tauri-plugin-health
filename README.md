@@ -153,7 +153,7 @@ Two more things, only if you use them:
 import {
   isAvailable, requestPermissions, queryAggregated,
   querySleep, queryWorkouts, queryHeartRateSamples, queryActivitySummary,
-  queryWorkoutDetail, listSources, openSettings,
+  querySamples, queryWorkoutDetail, listSources, openSettings,
 } from '@sosweetham/tauri-plugin-health-api';
 
 const { available, platform, reason } = await isAvailable();
@@ -204,6 +204,32 @@ calendar week or month as its bounds but only counts data from `start` on.
 Minute buckets count from `start`, and one query can return at most 5000 of
 them.
 
+### Single readings
+
+`queryAggregated` adds up or averages. `querySamples` gives you the readings
+behind that, one by one and oldest first, for every metric with a unit in the
+[metrics table](#metrics):
+
+```ts
+const { samples } = await querySamples({
+  metric: 'heartRateVariability',
+  start: Date.now() - 30 * dayMs,
+  end: Date.now(),
+});
+// [{ id, start, end, value: 48, unit: 'ms', measure: 'sdnn', source, device?, ... }]
+```
+
+You get the newest 1000, or as many as you pass as `limit`. A sample counts
+when it starts inside the range, so two ranges that follow each other never
+return the same one twice.
+
+Do not add up steps, distance or calories from here. A phone and a watch both
+record the same walk, and only `queryAggregated` leaves the duplicates out.
+`totalCalories` on iOS returns the active and the basal samples, which are
+parts of the total. On Android the total also has Health Connect's own
+estimate for the time that nothing was recorded. `queryHeartRateSamples` still works and does the same for
+heart rate alone.
+
 ### Picking a source
 
 A watch, a phone and a third-party app can all report the same walk. Both
@@ -220,8 +246,8 @@ await queryAggregated({
 });
 ```
 
-`sources` works on `queryAggregated`, `querySleep`, `queryWorkouts` and
-`queryHeartRateSamples`. To compare writers, pass `separateBySource: true` to
+`sources` works on `queryAggregated`, `querySamples`, `querySleep`,
+`queryWorkouts` and `queryHeartRateSamples`. To compare writers, pass `separateBySource: true` to
 `queryAggregated`: you get one bucket per source, with `source` and `sourceId`
 filled in.
 

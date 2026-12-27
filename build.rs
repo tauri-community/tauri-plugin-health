@@ -16,7 +16,7 @@ fn main() {
     ];
 
     #[cfg(feature = "aggregated")]
-    commands.push("query_aggregated");
+    commands.extend(["query_aggregated", "query_samples"]);
     
     #[cfg(feature = "sleep")]
     commands.push("query_sleep");
@@ -50,7 +50,7 @@ fn main() {
     ];
 
     #[cfg(feature = "aggregated")]
-    perms.push("allow-query-aggregated");
+    perms.extend(["allow-query-aggregated", "allow-query-samples"]);
     
     #[cfg(feature = "sleep")]
     perms.push("allow-query-sleep");

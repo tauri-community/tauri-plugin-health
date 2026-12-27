@@ -758,6 +758,87 @@ pub struct QueryHeartRateSamplesResponse {
     pub samples: Vec<HeartRateSample>,
 }
 
+/// Options of `query_samples`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SamplesQuery {
+    /// Any metric that `query_aggregated` takes.
+    pub metric: Metric,
+    /// Epoch milliseconds, inclusive start.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch milliseconds, exclusive end.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    /// Max samples returned (most recent kept). Default 1000.
+    #[typeshare(serialized_as = "I54")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Only return samples from these sources (`HealthSource::id`). Leave
+    /// out, or empty, for all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
+}
+
+#[cfg(feature = "aggregated")]
+impl SamplesQuery {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        if !self.metric.is_aggregatable() {
+            return Err(crate::Error::InvalidArgs(format!(
+                "{:?} has no samples with a value — use querySleep / queryWorkouts / queryActivitySummary",
+                self.metric
+            )));
+        }
+        if self.end < self.start {
+            return Err(crate::Error::InvalidArgs(
+                "`end` must not be before `start`".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// One stored value, as an app or a device recorded it.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthSample {
+    /// Record id. On Android the heart rate samples of one record share it:
+    /// use `id` together with `start` to identify one sample.
+    pub id: String,
+    /// Epoch ms.
+    #[typeshare(serialized_as = "I54")]
+    pub start: i64,
+    /// Epoch ms. The same as `start` for a single reading.
+    #[typeshare(serialized_as = "I54")]
+    pub end: i64,
+    pub value: f64,
+    pub unit: HealthUnit,
+    /// `heartRateVariability` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<HrvMeasure>,
+    /// Recording app/device name (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Stable id of the source app: bundle id (iOS) or package (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// The recording device, when the platform knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_method: Option<RecordingMethod>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuerySamplesResponse {
+    /// Oldest first.
+    pub samples: Vec<HealthSample>,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1435,6 +1516,40 @@ mod tests {
         let mut query = steps(1);
         query.metric = Metric::Sleep;
         assert!(query.validate().is_err());
+    }
+}
+
+#[cfg(all(test, feature = "aggregated"))]
+mod samples_tests {
+    use super::*;
+
+    fn query(metric: Metric, end: i64) -> SamplesQuery {
+        SamplesQuery {
+            metric,
+            start: 10,
+            end,
+            limit: None,
+            sources: None,
+        }
+    }
+
+    #[test]
+    fn samples_have_a_value() {
+        assert!(query(Metric::OxygenSaturation, 20).validate().is_ok());
+        assert!(query(Metric::HeartRate, 10).validate().is_ok());
+        for metric in [
+            Metric::Workouts,
+            Metric::Sleep,
+            Metric::ActivitySummary,
+            Metric::WorkoutRoutes,
+        ] {
+            assert!(query(metric, 20).validate().is_err(), "{metric:?}");
+        }
+    }
+
+    #[test]
+    fn sample_ranges_do_not_run_backwards() {
+        assert!(query(Metric::Steps, 9).validate().is_err());
     }
 }
 

@@ -47,6 +47,15 @@ pub(crate) async fn query_aggregated<R: Runtime>(
     app.health().query_aggregated(options)
 }
 
+#[cfg(feature = "aggregated")]
+#[command]
+pub(crate) async fn query_samples<R: Runtime>(
+    app: AppHandle<R>,
+    options: SamplesQuery,
+) -> Result<QuerySamplesResponse> {
+    app.health().query_samples(options)
+}
+
 #[cfg(feature = "sleep")]
 #[command]
 pub(crate) async fn query_sleep<R: Runtime>(

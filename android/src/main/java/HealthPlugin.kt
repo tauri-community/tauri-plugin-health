@@ -441,6 +441,8 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
         range: TimeRangeFilter,
         origins: Set<DataOrigin> = emptySet(),
         pageSize: Int = 1000,
+        newestFirst: Boolean = false,
+        enough: () -> Boolean = { false },
         action: suspend (T) -> Unit,
     ) {
         var pageToken: String? = null
@@ -450,6 +452,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                     recordType = type,
                     timeRangeFilter = range,
                     dataOriginFilter = origins,
+                    ascendingOrder = !newestFirst,
                     pageSize = pageSize,
                     pageToken = pageToken,
                 ),
@@ -457,7 +460,7 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
             response.records.forEach { action(it) }
             // On Android 13 and lower the last page has an empty token, not none.
             pageToken = response.pageToken?.takeIf { it.isNotEmpty() }
-        } while (pageToken != null)
+        } while (pageToken != null && !enough())
     }
 
     /** Packages that wrote records of a type in a range. */
@@ -855,6 +858,31 @@ class HealthPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.message ?: "queryHeartRateSamples failed")
             }
         }
+    }
+
+    @Command
+    fun querySamples(invoke: Invoke) = withClient(invoke, "querySamples") { healthClient ->
+        val args = WireJson.parse<SamplesQuery>(invoke.getRawArgs())
+        val metric = args.metric
+        requireRead(healthClient, listOf(metric))
+        val limit = args.limit?.toInt() ?: 1000
+        val samples = mutableListOf<HealthSample>()
+        // As in queryHeartRateSamples: a series that began before the range
+        // can reach into it. A series says nothing about how many samples are
+        // in the records before it, so only the others can stop early.
+        val isSeries = metric == Metric.HeartRate
+        val lookBack = if (isSeries) LONGEST_SERIES.toMillis() else 0
+        val type = requireNotNull(HealthMapping.recordType(metric)) { unsupported(metric) }
+        if (limit > 0) {
+            forEachRecord(
+                healthClient, type, rangeOf(args.start - lookBack, args.end),
+                originFilter(args.sources),
+                pageSize = if (isSeries) 1000 else limit.coerceAtMost(1000),
+                newestFirst = true,
+                enough = { !isSeries && samples.size >= limit },
+            ) { samples += HealthRecords.samples(it, metric, args.start until args.end) }
+        }
+        QuerySamplesResponse(samples.sortedBy { it.start }.takeLast(limit))
     }
 
     @Command

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-query-samples"
+description = "Enables the query_samples command without any pre-configured scope."
+commands.allow = ["query_samples"]
+
+[[permission]]
+identifier = "deny-query-samples"
+description = "Denies the query_samples command without any pre-configured scope."
+commands.deny = ["query_samples"]

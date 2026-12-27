@@ -77,6 +77,26 @@ object HealthRecords {
         }
     }
 
+    /** The values in a record that start in [range], one by one. */
+    fun samples(record: Record, metric: Metric, range: LongRange): List<HealthSample> {
+        val stored = of(record, listOf(metric)).singleOrNull() ?: return emptyList()
+        fun sample(start: Long, end: Long, value: Double) = HealthSample(
+            id = stored.id,
+            start = start,
+            end = end,
+            value = value,
+            unit = HealthMapping.unit(metric),
+            measure = stored.measure,
+            source = stored.source,
+            sourceId = stored.sourceId,
+            device = stored.device,
+            recordingMethod = stored.recordingMethod,
+        )
+        val samples = stored.readings?.map { sample(it.timestamp, it.timestamp, it.value) }
+            ?: listOfNotNull(stored.value?.let { sample(stored.start, stored.end, it) })
+        return samples.filter { it.start in range }
+    }
+
     /** Null for records that no metric reads. */
     @OptIn(ExperimentalMindfulnessSessionApi::class)
     private fun facts(record: Record): Facts? = when (record) {

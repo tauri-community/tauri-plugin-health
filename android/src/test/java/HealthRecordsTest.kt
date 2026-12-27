@@ -79,6 +79,34 @@ class HealthRecordsTest {
     }
 
     @Test
+    fun `a series becomes samples that start in the range`() {
+        val record = HeartRateRecord(
+            time(0), null, time(30), null,
+            listOf(
+                HeartRateRecord.Sample(time(0), 60), HeartRateRecord.Sample(time(10), 70),
+                HeartRateRecord.Sample(time(20), 80),
+            ),
+            Metadata.manualEntry(),
+        )
+        val sample = HealthRecords.samples(record, Metric.HeartRate, 10L until 20L).single()
+        assertEquals(70.0, sample.value, 0.0)
+        assertEquals(10L to 10L, sample.start to sample.end)
+        assertEquals(HealthUnit.Bpm, sample.unit)
+        assertEquals(RecordingMethod.Manual, sample.recordingMethod)
+    }
+
+    @Test
+    fun `a sample belongs to the range it starts in`() {
+        val steps = writes.sample(NewSample(Metric.Steps, 900.0, start = 5L, end = 50L)).record
+        val sample = HealthRecords.samples(steps, Metric.Steps, 0L until 10L).single()
+        assertEquals(900.0, sample.value, 0.0)
+        assertEquals(50L, sample.end)
+        assertEquals(0, HealthRecords.samples(steps, Metric.Steps, 6L until 100L).size)
+        assertEquals(0, HealthRecords.samples(steps, Metric.Steps, 0L until 5L).size)
+        assertEquals(0, HealthRecords.samples(steps, Metric.Distance, 0L until 10L).size)
+    }
+
+    @Test
     fun `an exercise session is a workout and exercise time`() {
         val record = ExerciseSessionRecord(
             startTime = time(0), startZoneOffset = null,

@@ -188,6 +188,18 @@ class HealthPlugin: Plugin {
         }
     }
 
+    @objc public func querySamples(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(SamplesQuery.self)
+        queries.samples(args) { result in
+            switch result {
+            case .success(let samples):
+                invoke.resolve(QuerySamplesResponse(samples: samples))
+            case .failure(let error):
+                invoke.reject(error.localizedDescription)
+            }
+        }
+    }
+
     @objc public func queryActivitySummary(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(QueryRangeOptions.self)
         queries.activitySummaries(start: date(fromMs: args.start), end: date(fromMs: args.end)) {

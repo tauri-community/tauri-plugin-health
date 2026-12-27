@@ -508,6 +508,41 @@ public struct HealthDataChanged: Codable {
 	}
 }
 
+/// One stored value, as an app or a device recorded it.
+public struct HealthSample: Codable {
+	/// Record id. On Android the heart rate samples of one record share it:
+	/// use `id` together with `start` to identify one sample.
+	public let id: String
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms. The same as `start` for a single reading.
+	public let end: Int64
+	public let value: Double
+	public let unit: HealthUnit
+	/// `heartRateVariability` only.
+	public let measure: HrvMeasure?
+	/// Recording app/device name (iOS) or package (Android).
+	public let source: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
+
+	public init(id: String, start: Int64, end: Int64, value: Double, unit: HealthUnit, measure: HrvMeasure?, source: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
+		self.id = id
+		self.start = start
+		self.end = end
+		self.value = value
+		self.unit = unit
+		self.measure = measure
+		self.source = source
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
+	}
+}
+
 /// An app or device that wrote health records.
 public struct HealthSource: Codable {
 	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
@@ -742,6 +777,15 @@ public struct QueryRangeOptions: Codable {
 	}
 }
 
+public struct QuerySamplesResponse: Codable {
+	/// Oldest first.
+	public let samples: [HealthSample]
+
+	public init(samples: [HealthSample]) {
+		self.samples = samples
+	}
+}
+
 public struct SleepSession: Codable {
 	public let start: Int64
 	public let end: Int64
@@ -845,6 +889,29 @@ public struct RoutePoint: Codable {
 		self.altitude = altitude
 		self.horizontalAccuracy = horizontalAccuracy
 		self.verticalAccuracy = verticalAccuracy
+	}
+}
+
+/// Options of `query_samples`.
+public struct SamplesQuery: Codable {
+	/// Any metric that `query_aggregated` takes.
+	public let metric: Metric
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Max samples returned (most recent kept). Default 1000.
+	public let limit: Int64?
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(metric: Metric, start: Int64, end: Int64, limit: Int64?, sources: [String]?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+		self.limit = limit
+		self.sources = sources
 	}
 }
 

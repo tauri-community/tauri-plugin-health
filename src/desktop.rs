@@ -47,6 +47,11 @@ impl<R: Runtime> Health<R> {
         options.into().validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
+    #[cfg(feature = "aggregated")]
+    pub fn query_samples(&self, options: SamplesQuery) -> crate::Result<QuerySamplesResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
     #[cfg(feature = "sleep")]
     pub fn query_sleep(
         &self,

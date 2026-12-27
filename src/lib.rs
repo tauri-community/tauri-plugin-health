@@ -68,6 +68,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::disable_background_delivery,
             #[cfg(feature = "aggregated")]
             commands::query_aggregated,
+            #[cfg(feature = "aggregated")]
+            commands::query_samples,
             #[cfg(feature = "sleep")]
             commands::query_sleep,
             #[cfg(feature = "workouts")]

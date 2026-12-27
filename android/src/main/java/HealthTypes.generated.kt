@@ -487,6 +487,29 @@ data class HealthDataChanged (
 	val metrics: List<Metric>
 )
 
+/// One stored value, as an app or a device recorded it.
+@Serializable
+data class HealthSample (
+	/// Record id. On Android the heart rate samples of one record share it:
+	/// use `id` together with `start` to identify one sample.
+	val id: String,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. The same as `start` for a single reading.
+	val end: Long,
+	val value: Double,
+	val unit: HealthUnit,
+	/// `heartRateVariability` only.
+	val measure: HrvMeasure? = null,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
 /// An app or device that wrote health records.
 @Serializable
 data class HealthSource (
@@ -653,6 +676,12 @@ data class QueryRangeOptions (
 )
 
 @Serializable
+data class QuerySamplesResponse (
+	/// Oldest first.
+	val samples: List<HealthSample>
+)
+
+@Serializable
 data class SleepSession (
 	val start: Long,
 	val end: Long,
@@ -720,6 +749,22 @@ data class RoutePoint (
 	val horizontalAccuracy: Double? = null,
 	/// Meters.
 	val verticalAccuracy: Double? = null
+)
+
+/// Options of `query_samples`.
+@Serializable
+data class SamplesQuery (
+	/// Any metric that `query_aggregated` takes.
+	val metric: Metric,
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Max samples returned (most recent kept). Default 1000.
+	val limit: Long? = null,
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
 )
 
 @Serializable
