@@ -8,24 +8,32 @@ fn main() {
         "request_permissions",
         "check_permissions",
         "open_settings",
+        "list_sources",
+        "get_sync_token",
+        "get_changes",
+        "start_watching",
+        "stop_watching",
     ];
 
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
-    commands.push("query_aggregated");
+    #[cfg(feature = "aggregated")]
+    commands.extend(["query_aggregated", "query_samples"]);
     
     #[cfg(feature = "sleep")]
     commands.push("query_sleep");
     #[cfg(feature = "workouts")]
-    commands.push("query_workouts");
+    commands.extend(["query_workouts", "query_workout_detail"]);
     #[cfg(feature = "heart-rate")]
     commands.push("query_heart_rate_samples");
+    #[cfg(feature = "activity-summary")]
+    commands.push("query_activity_summary");
+    #[cfg(feature = "write-workouts")]
+    commands.push("write_workout");
+    #[cfg(feature = "write-sleep")]
+    commands.push("write_sleep_session");
+    #[cfg(feature = "write")]
+    commands.extend(["write_samples", "delete_records"]);
+    #[cfg(feature = "background")]
+    commands.extend(["enable_background_delivery", "disable_background_delivery"]);
 
     // ── 2. Generate permissions/default.toml ──
     #[allow(unused_mut)]
@@ -34,24 +42,32 @@ fn main() {
         "allow-request-permissions",
         "allow-check-permissions",
         "allow-open-settings",
+        "allow-list-sources",
+        "allow-get-sync-token",
+        "allow-get-changes",
+        "allow-start-watching",
+        "allow-stop-watching",
     ];
 
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
-    perms.push("allow-query-aggregated");
+    #[cfg(feature = "aggregated")]
+    perms.extend(["allow-query-aggregated", "allow-query-samples"]);
     
     #[cfg(feature = "sleep")]
     perms.push("allow-query-sleep");
     #[cfg(feature = "workouts")]
-    perms.push("allow-query-workouts");
+    perms.extend(["allow-query-workouts", "allow-query-workout-detail"]);
     #[cfg(feature = "heart-rate")]
     perms.push("allow-query-heart-rate-samples");
+    #[cfg(feature = "activity-summary")]
+    perms.push("allow-query-activity-summary");
+    #[cfg(feature = "write-workouts")]
+    perms.push("allow-write-workout");
+    #[cfg(feature = "write-sleep")]
+    perms.push("allow-write-sleep-session");
+    #[cfg(feature = "write")]
+    perms.extend(["allow-write-samples", "allow-delete-records"]);
+    #[cfg(feature = "background")]
+    perms.extend(["allow-enable-background-delivery", "allow-disable-background-delivery"]);
 
     let perms_toml = format!(
         r#""$schema" = "schemas/schema.json"
@@ -98,11 +114,53 @@ permissions = [
     #[cfg(feature = "hrv")]
     android_perms.push("android.permission.health.READ_HEART_RATE_VARIABILITY");
     
-    #[cfg(feature = "workouts")]
+    // Exercise time is summed from exercise sessions.
+    #[cfg(any(feature = "workouts", feature = "exercise-time"))]
     android_perms.push("android.permission.health.READ_EXERCISE");
     
     #[cfg(feature = "sleep")]
     android_perms.push("android.permission.health.READ_SLEEP");
+
+    #[cfg(feature = "flights-climbed")]
+    android_perms.push("android.permission.health.READ_FLOORS_CLIMBED");
+
+    #[cfg(feature = "mindfulness")]
+    android_perms.push("android.permission.health.READ_MINDFULNESS");
+
+    #[cfg(feature = "oxygen-saturation")]
+    android_perms.push("android.permission.health.READ_OXYGEN_SATURATION");
+
+    #[cfg(feature = "respiratory-rate")]
+    android_perms.push("android.permission.health.READ_RESPIRATORY_RATE");
+
+    #[cfg(feature = "workout-routes")]
+    android_perms.push("android.permission.health.READ_EXERCISE_ROUTES");
+
+    #[cfg(feature = "history")]
+    android_perms.push("android.permission.health.READ_HEALTH_DATA_HISTORY");
+
+    #[cfg(feature = "background")]
+    android_perms.push("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND");
+
+    for (enabled, permission) in [
+        (cfg!(feature = "write-steps"), "android.permission.health.WRITE_STEPS"),
+        (cfg!(feature = "write-distance"), "android.permission.health.WRITE_DISTANCE"),
+        (cfg!(feature = "write-active-calories"), "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED"),
+        (cfg!(feature = "write-total-calories"), "android.permission.health.WRITE_TOTAL_CALORIES_BURNED"),
+        (cfg!(feature = "write-heart-rate"), "android.permission.health.WRITE_HEART_RATE"),
+        (cfg!(feature = "write-resting-heart-rate"), "android.permission.health.WRITE_RESTING_HEART_RATE"),
+        (cfg!(feature = "write-hrv"), "android.permission.health.WRITE_HEART_RATE_VARIABILITY"),
+        (cfg!(feature = "write-workouts"), "android.permission.health.WRITE_EXERCISE"),
+        (cfg!(feature = "write-sleep"), "android.permission.health.WRITE_SLEEP"),
+        (cfg!(feature = "write-flights-climbed"), "android.permission.health.WRITE_FLOORS_CLIMBED"),
+        (cfg!(feature = "write-mindfulness"), "android.permission.health.WRITE_MINDFULNESS"),
+        (cfg!(feature = "write-oxygen-saturation"), "android.permission.health.WRITE_OXYGEN_SATURATION"),
+        (cfg!(feature = "write-respiratory-rate"), "android.permission.health.WRITE_RESPIRATORY_RATE"),
+    ] {
+        if enabled {
+            android_perms.push(permission);
+        }
+    }
 
     let perm_lines: String = android_perms.iter()
         .map(|p| format!("    <uses-permission android:name=\"{p}\" />"))

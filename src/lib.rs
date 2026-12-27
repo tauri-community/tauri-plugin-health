@@ -1,4 +1,5 @@
-//! Read-only health data for Tauri 2 apps.
+//! Health data for Tauri 2 apps. Read-only unless you turn on the `write-*`
+//! Cargo features.
 //!
 //! - **iOS**: Apple HealthKit (`HKHealthStore`). Requires the consumer app
 //!   to carry the `com.apple.developer.healthkit` entitlement and an
@@ -11,6 +12,7 @@
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
+    webview::PageLoadEvent,
     Manager, Runtime,
 };
 
@@ -55,21 +57,37 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::request_permissions,
             commands::check_permissions,
             commands::open_settings,
-            #[cfg(any(
-                feature = "steps",
-                feature = "distance",
-                feature = "active-calories",
-                feature = "total-calories",
-                feature = "resting-heart-rate",
-                feature = "hrv"
-            ))]
+            commands::list_sources,
+            commands::get_sync_token,
+            commands::get_changes,
+            commands::start_watching,
+            commands::stop_watching,
+            #[cfg(feature = "background")]
+            commands::enable_background_delivery,
+            #[cfg(feature = "background")]
+            commands::disable_background_delivery,
+            #[cfg(feature = "aggregated")]
             commands::query_aggregated,
+            #[cfg(feature = "aggregated")]
+            commands::query_samples,
             #[cfg(feature = "sleep")]
             commands::query_sleep,
             #[cfg(feature = "workouts")]
             commands::query_workouts,
+            #[cfg(feature = "workouts")]
+            commands::query_workout_detail,
             #[cfg(feature = "heart-rate")]
             commands::query_heart_rate_samples,
+            #[cfg(feature = "activity-summary")]
+            commands::query_activity_summary,
+            #[cfg(feature = "write-workouts")]
+            commands::write_workout,
+            #[cfg(feature = "write-sleep")]
+            commands::write_sleep_session,
+            #[cfg(feature = "write")]
+            commands::write_samples,
+            #[cfg(feature = "write")]
+            commands::delete_records,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]
@@ -77,7 +95,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(desktop)]
             let health = desktop::init(app, api)?;
             app.manage(health);
+            app.manage(commands::PageWatches::default());
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                commands::drop_page_watches(webview);
+            }
         })
         .build()
 }

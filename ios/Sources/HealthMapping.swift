@@ -40,6 +40,13 @@ extension Metric {
         case .heartRateVariability: return [quantityType(.heartRateVariabilitySDNN)]
         case .workouts: return [HKObjectType.workoutType()]
         case .sleep: return [categoryType(.sleepAnalysis)]
+        case .flightsClimbed: return [quantityType(.flightsClimbed)]
+        case .exerciseTime: return [quantityType(.appleExerciseTime)]
+        case .mindfulness: return [categoryType(.mindfulSession)]
+        case .oxygenSaturation: return [quantityType(.oxygenSaturation)]
+        case .respiratoryRate: return [quantityType(.respiratoryRate)]
+        case .activitySummary: return [HKObjectType.activitySummaryType()]
+        case .workoutRoutes: return [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
         }
     }
 
@@ -52,14 +59,25 @@ extension Metric {
         case .heartRate, .restingHeartRate:
             return (HKUnit.count().unitDivided(by: .minute()), .bpm)
         case .heartRateVariability: return (HKUnit.secondUnit(with: .milli), .ms)
-        case .workouts, .sleep: return (.count(), .count)  // unused
+        case .flightsClimbed: return (.count(), .count)
+        case .exerciseTime, .mindfulness: return (.minute(), .min)
+        // HealthKit's percent runs from 0 to 1, see `scale`.
+        case .oxygenSaturation: return (.percent(), .percent)
+        case .respiratoryRate:
+            return (HKUnit.count().unitDivided(by: .minute()), .breathsPerMinute)
+        case .workouts, .sleep, .activitySummary, .workoutRoutes: return (.count(), .count)  // unused
         }
     }
+
+    /// Factor from the HealthKit unit to the wire unit.
+    var scale: Double { self == .oxygenSaturation ? 100 : 1 }
 
     /// Discrete quantities aggregate by avg/min/max; the rest sum.
     var isDiscrete: Bool {
         switch self {
-        case .heartRate, .restingHeartRate, .heartRateVariability: return true
+        case .heartRate, .restingHeartRate, .heartRateVariability,
+            .oxygenSaturation, .respiratoryRate:
+            return true
         default: return false
         }
     }

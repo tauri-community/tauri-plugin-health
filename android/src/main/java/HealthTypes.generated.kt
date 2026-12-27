@@ -7,6 +7,29 @@ package app.tauri.health
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
+/// One day of activity rings (iOS only).
+@Serializable
+data class ActivitySummary (
+	/// Epoch ms, device-local day bounds.
+	val start: Long,
+	val end: Long,
+	/// Move ring, in kcal.
+	val activeCalories: Double,
+	val activeCaloriesGoal: Double,
+	/// Move ring in minutes, set instead of the calories when the user's
+	/// move goal is a time (the default for children).
+	val moveMinutes: Double? = null,
+	val moveMinutesGoal: Double? = null,
+	/// Exercise ring.
+	val exerciseMinutes: Double,
+	/// Absent when the user has no exercise goal.
+	val exerciseMinutesGoal: Double? = null,
+	/// Stand ring.
+	val standHours: Double,
+	/// Absent when the user has no stand goal.
+	val standHoursGoal: Double? = null
+)
+
 /// Unit of an aggregated value.
 @Serializable
 enum class HealthUnit(val string: String) {
@@ -22,6 +45,25 @@ enum class HealthUnit(val string: String) {
 	/// Milliseconds (HRV).
 	@SerialName("ms")
 	Ms("ms"),
+	/// Minutes.
+	@SerialName("min")
+	Min("min"),
+	/// 0 to 100.
+	@SerialName("percent")
+	Percent("percent"),
+	@SerialName("breathsPerMinute")
+	BreathsPerMinute("breathsPerMinute"),
+}
+
+/// How a heart-rate-variability value was computed.
+@Serializable
+enum class HrvMeasure(val string: String) {
+	/// Standard deviation of NN intervals (iOS / HealthKit).
+	@SerialName("sdnn")
+	Sdnn("sdnn"),
+	/// Root mean square of successive differences (Android / Health Connect).
+	@SerialName("rmssd")
+	Rmssd("rmssd"),
 }
 
 @Serializable
@@ -31,13 +73,115 @@ data class AggregatedBucket (
 	val end: Long,
 	/// steps: count; distance: meters; calories: kcal; heartRate /
 	/// restingHeartRate: avg bpm; heartRateVariability: avg ms (SDNN on
-	/// iOS, RMSSD on Android — baseline-relative comparisons only).
+	/// iOS, RMSSD on Android — baseline-relative comparisons only);
+	/// flightsClimbed: count; exerciseTime / mindfulness: minutes;
+	/// oxygenSaturation: avg percent; respiratoryRate: avg breaths per
+	/// minute.
 	val value: Double,
 	val unit: HealthUnit,
-	/// Heart metrics only (heartRate / restingHeartRate /
-	/// heartRateVariability).
+	/// Averaged metrics only (heartRate / restingHeartRate /
+	/// heartRateVariability / oxygenSaturation / respiratoryRate).
 	val min: Double? = null,
-	val max: Double? = null
+	val max: Double? = null,
+	/// `heartRateVariability` only: which HRV measure `value` is.
+	val measure: HrvMeasure? = null,
+	/// `separateBySource` only: app or device name (iOS) or package
+	/// (Android).
+	val source: String? = null,
+	/// `separateBySource` only: see `HealthSource::id`.
+	val sourceId: String? = null
+)
+
+/// A readable health metric.
+/// 
+/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
+/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
+/// HRV against the same user's own baseline on the same device.
+@Serializable
+enum class Metric(val string: String) {
+	@SerialName("steps")
+	Steps("steps"),
+	@SerialName("distance")
+	Distance("distance"),
+	@SerialName("activeCalories")
+	ActiveCalories("activeCalories"),
+	@SerialName("totalCalories")
+	TotalCalories("totalCalories"),
+	@SerialName("heartRate")
+	HeartRate("heartRate"),
+	@SerialName("restingHeartRate")
+	RestingHeartRate("restingHeartRate"),
+	@SerialName("heartRateVariability")
+	HeartRateVariability("heartRateVariability"),
+	@SerialName("workouts")
+	Workouts("workouts"),
+	@SerialName("sleep")
+	Sleep("sleep"),
+	/// Floors climbed.
+	@SerialName("flightsClimbed")
+	FlightsClimbed("flightsClimbed"),
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions without their pauses, so expect
+	/// different numbers.
+	@SerialName("exerciseTime")
+	ExerciseTime("exerciseTime"),
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	@SerialName("mindfulness")
+	Mindfulness("mindfulness"),
+	/// Blood oxygen, in percent (0 to 100).
+	@SerialName("oxygenSaturation")
+	OxygenSaturation("oxygenSaturation"),
+	@SerialName("respiratoryRate")
+	RespiratoryRate("respiratoryRate"),
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	@SerialName("activitySummary")
+	ActivitySummary("activitySummary"),
+	/// GPS routes of workouts, read with `queryWorkoutDetail`. Health
+	/// Connect has no switch for this in its permission screen: there it is
+	/// granted once the user picks "Allow all routes" on the screen that
+	/// `requestRouteConsent` opens.
+	@SerialName("workoutRoutes")
+	WorkoutRoutes("workoutRoutes"),
+}
+
+/// Bucket size for aggregated queries (device-local calendar alignment).
+@Serializable
+enum class Bucket(val string: String) {
+	@SerialName("day")
+	Day("day"),
+	@SerialName("hour")
+	Hour("hour"),
+	/// Calendar weeks, starting on the first weekday of the device's region.
+	@SerialName("week")
+	Week("week"),
+	/// Calendar months.
+	@SerialName("month")
+	Month("month"),
+}
+
+/// Everything `query_aggregated` understands. A plain
+/// [`QueryAggregatedOptions`] converts into it.
+@Serializable
+data class AggregatedQuery (
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
+	val metric: Metric,
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	val bucket: Bucket,
+	/// Fixed buckets of this many minutes, counted from `start`. Replaces
+	/// `bucket` when set.
+	val bucketMinutes: Long? = null,
+	/// Only count records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null,
+	/// One bucket per source instead of one merged bucket. Buckets then
+	/// carry `source` and `sourceId`, and a source without data in a bucket
+	/// is left out.
+	val separateBySource: Boolean? = null
 )
 
 @Serializable
@@ -76,147 +220,35 @@ data class Availability (
 )
 
 @Serializable
-data class HeartRateSample (
-	val timestamp: Long,
-	val bpm: Double,
-	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null
+data class BackgroundDeliveryOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
 )
 
-/// A readable health metric.
-/// 
-/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
-/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
-/// HRV against the same user's own baseline on the same device.
+/// Points at one record in the health store.
 @Serializable
-enum class Metric(val string: String) {
-	@SerialName("steps")
-	Steps("steps"),
-	@SerialName("distance")
-	Distance("distance"),
-	@SerialName("activeCalories")
-	ActiveCalories("activeCalories"),
-	@SerialName("totalCalories")
-	TotalCalories("totalCalories"),
-	@SerialName("heartRate")
-	HeartRate("heartRate"),
-	@SerialName("restingHeartRate")
-	RestingHeartRate("restingHeartRate"),
-	@SerialName("heartRateVariability")
-	HeartRateVariability("heartRateVariability"),
-	@SerialName("workouts")
-	Workouts("workouts"),
-	@SerialName("sleep")
-	Sleep("sleep"),
-}
-
-/// Whether `granted` reflects real per-metric grants.
-@Serializable
-enum class PermissionAccuracy(val string: String) {
-	/// Android: the actual granted set from Health Connect.
-	@SerialName("exact")
-	Exact("exact"),
-	/// iOS: HealthKit hides read grants by design; `granted` echoes the
-	/// requested metrics and denied ones silently return empty data. Treat
-	/// "no data" as possibly-denied and surface `openSettings`.
-	@SerialName("unknown")
-	Unknown("unknown"),
-}
-
-@Serializable
-data class PermissionsResponse (
-	val granted: List<Metric>,
-	val state: PermissionAccuracy
-)
-
-/// Bucket size for aggregated queries (device-local calendar alignment).
-@Serializable
-enum class Bucket(val string: String) {
-	@SerialName("day")
-	Day("day"),
-	@SerialName("hour")
-	Hour("hour"),
-}
-
-@Serializable
-data class QueryAggregatedOptions (
-	/// Must be an aggregatable metric (not `workouts` / `sleep`).
+data class RecordRef (
 	val metric: Metric,
-	/// Epoch milliseconds, inclusive start.
-	val start: Long,
-	/// Epoch milliseconds, exclusive end.
-	val end: Long,
-	val bucket: Bucket
+	val id: String
 )
 
 @Serializable
-data class QueryAggregatedResponse (
-	val buckets: List<AggregatedBucket>
+data class DeleteRecordsOptions (
+	val records: List<RecordRef>
 )
 
 @Serializable
-data class QueryHeartRateSamplesOptions (
-	/// Epoch milliseconds, inclusive start.
-	val start: Long,
-	/// Epoch milliseconds, exclusive end.
-	val end: Long,
-	/// Max samples returned (most recent kept). Default 1000.
-	val limit: Long? = null
+data class GetChangesOptions (
+	/// From `getSyncToken`, or the `nextToken` of the last call.
+	val token: String
 )
 
+/// One reading inside a record.
 @Serializable
-data class QueryHeartRateSamplesResponse (
-	val samples: List<HeartRateSample>
-)
-
-@Serializable
-data class QueryRangeOptions (
-	/// Epoch milliseconds, inclusive start.
-	val start: Long,
-	/// Epoch milliseconds, exclusive end.
-	val end: Long
-)
-
-@Serializable
-enum class SleepStage(val string: String) {
-	@SerialName("awake")
-	Awake("awake"),
-	@SerialName("light")
-	Light("light"),
-	@SerialName("deep")
-	Deep("deep"),
-	@SerialName("rem")
-	Rem("rem"),
-	@SerialName("inBed")
-	InBed("inBed"),
-	/// Platform reported sleep without a stage.
-	@SerialName("asleep")
-	Asleep("asleep"),
-	@SerialName("outOfBed")
-	OutOfBed("outOfBed"),
-	@SerialName("unknown")
-	Unknown("unknown"),
-}
-
-@Serializable
-data class SleepStageSample (
-	val stage: SleepStage,
-	val start: Long,
-	val end: Long
-)
-
-@Serializable
-data class SleepSession (
-	val start: Long,
-	val end: Long,
-	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null,
-	val stages: List<SleepStageSample>
-)
-
-@Serializable
-data class QuerySleepResponse (
-	val sessions: List<SleepSession>
+data class SeriesReading (
+	/// Epoch ms.
+	val timestamp: Long,
+	val value: Double
 )
 
 /// Cross-platform workout activity name. Platform exercise types without a
@@ -267,6 +299,58 @@ enum class ActivityType(val string: String) {
 	Other("other"),
 }
 
+/// Android only: what sort of device made a record.
+@Serializable
+enum class DeviceKind(val string: String) {
+	@SerialName("watch")
+	Watch("watch"),
+	@SerialName("phone")
+	Phone("phone"),
+	@SerialName("scale")
+	Scale("scale"),
+	@SerialName("ring")
+	Ring("ring"),
+	@SerialName("headMounted")
+	HeadMounted("headMounted"),
+	@SerialName("fitnessBand")
+	FitnessBand("fitnessBand"),
+	@SerialName("chestStrap")
+	ChestStrap("chestStrap"),
+	@SerialName("smartDisplay")
+	SmartDisplay("smartDisplay"),
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+/// The device that made a record, as far as the platform knows it.
+@Serializable
+data class HealthDevice (
+	/// iOS only, e.g. "Apple Watch".
+	val name: String? = null,
+	val manufacturer: String? = null,
+	val model: String? = null,
+	/// Android only.
+	val kind: DeviceKind? = null
+)
+
+/// How a record came to be.
+@Serializable
+enum class RecordingMethod(val string: String) {
+	/// Typed in by the user.
+	@SerialName("manual")
+	Manual("manual"),
+	/// Android only: recorded passively by a device or app.
+	@SerialName("automatic")
+	Automatic("automatic"),
+	/// Android only: recorded while the user had a session running.
+	@SerialName("activelyRecorded")
+	ActivelyRecorded("activelyRecorded"),
+	/// Not stated. On iOS this is every record the user did not type in,
+	/// because HealthKit only marks manual entries.
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
 @Serializable
 data class Workout (
 	val start: Long,
@@ -277,11 +361,357 @@ data class Workout (
 	/// needs.
 	val rawActivityType: Long,
 	val durationSec: Double,
-	/// kcal
+	/// Active kcal. On Android `queryWorkouts` only looks this and the
+	/// distance up for the last 100 workouts of the range.
 	val calories: Double? = null,
 	val distanceMeters: Double? = null,
 	/// Recording app/device name (iOS) or package (Android).
-	val source: String? = null
+	val source: String? = null,
+	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+@Serializable
+enum class SleepStage(val string: String) {
+	@SerialName("awake")
+	Awake("awake"),
+	@SerialName("light")
+	Light("light"),
+	@SerialName("deep")
+	Deep("deep"),
+	@SerialName("rem")
+	Rem("rem"),
+	@SerialName("inBed")
+	InBed("inBed"),
+	/// Platform reported sleep without a stage.
+	@SerialName("asleep")
+	Asleep("asleep"),
+	@SerialName("outOfBed")
+	OutOfBed("outOfBed"),
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+@Serializable
+data class SleepStageSample (
+	val stage: SleepStage,
+	val start: Long,
+	val end: Long,
+	/// iOS only: HealthKit stores every stage as its own record. On Android
+	/// stages belong to the session record.
+	val id: String? = null
+)
+
+/// A record as it is stored, of any metric.
+@Serializable
+data class HealthRecord (
+	val metric: Metric,
+	/// The same id that the query functions report.
+	val id: String,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. The same as `start` for a single reading.
+	val end: Long,
+	/// Everything but workouts and sleep. The average of `readings` when
+	/// there are several.
+	val value: Double? = null,
+	val unit: HealthUnit? = null,
+	/// `heartRateVariability` only.
+	val measure: HrvMeasure? = null,
+	/// `heartRate` only. A Health Connect record holds a series of them, a
+	/// HealthKit sample a single one.
+	val readings: List<SeriesReading>? = null,
+	/// `workouts` only. On Android without `calories` and `distanceMeters`,
+	/// `queryWorkoutDetail` has those.
+	val workout: Workout? = null,
+	/// `sleep` only. A Health Connect record is a whole session, a HealthKit
+	/// sample is a single stage of one. `querySleep` puts those together.
+	val stages: List<SleepStageSample>? = null,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+@Serializable
+data class GetChangesResponse (
+	/// New and edited records. On Android an edited record comes with the id
+	/// it already had. HealthKit never edits, it deletes a record and adds a
+	/// new one. A record that belongs to two of the metrics you follow, like
+	/// `workouts` and `exerciseTime` on Android, is listed for each of them:
+	/// store them by `metric` and `id` together.
+	val changes: List<HealthRecord>,
+	/// Ids of records that are gone. Handle these after `changes`. They can
+	/// contain ids that you never saw.
+	val deletedIds: List<String>,
+	/// Pass this to the next call, and store it once you have handled this
+	/// response.
+	val nextToken: String,
+	/// There is more to fetch right now, with `nextToken`.
+	val hasMore: Boolean,
+	/// Android only: the token was not used for 30 days, and Health Connect
+	/// no longer knows what changed since. `changes` is empty and
+	/// `nextToken` is a new token that starts now. Replace what you have
+	/// with a fresh read, because deletions from that time are not listed
+	/// any more, then go on with `nextToken`.
+	val tokenExpired: Boolean
+)
+
+@Serializable
+data class GetSyncTokenOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
+)
+
+@Serializable
+data class GetSyncTokenResponse (
+	/// Marks this moment. Store it as it is, it stays valid when the app
+	/// restarts, but only on this device.
+	val token: String
+)
+
+/// Says that there may be something new, not what. `getChanges` has that.
+@Serializable
+data class HealthDataChanged (
+	/// The metrics that changed. Health Connect does not say what a deleted
+	/// record was, so after a deletion on Android these are all the metrics
+	/// you follow.
+	val metrics: List<Metric>
+)
+
+/// One stored value, as an app or a device recorded it.
+@Serializable
+data class HealthSample (
+	/// Record id. On Android the heart rate samples of one record share it:
+	/// use `id` together with `start` to identify one sample.
+	val id: String,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. The same as `start` for a single reading.
+	val end: Long,
+	val value: Double,
+	val unit: HealthUnit,
+	/// `heartRateVariability` only.
+	val measure: HrvMeasure? = null,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// An app or device that wrote health records.
+@Serializable
+data class HealthSource (
+	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
+	val id: String,
+	/// Display name. On Android only when your app is allowed to see the
+	/// other app (package visibility).
+	val name: String? = null
+)
+
+@Serializable
+data class HeartRateSample (
+	val timestamp: Long,
+	val bpm: Double,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Record id. On Android one Health Connect record holds a series of
+	/// samples, so neighbouring samples can share an id: use `id` together
+	/// with `timestamp` to identify one sample.
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// Everything `query_heart_rate_samples` understands. A plain
+/// [`QueryHeartRateSamplesOptions`] converts into it.
+@Serializable
+data class HeartRateSamplesQuery (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Max samples returned (most recent kept). Default 1000.
+	val limit: Long? = null,
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
+)
+
+@Serializable
+data class ListSourcesOptions (
+	val metric: Metric,
+	/// Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+	/// `end` on Android.
+	val start: Long? = null,
+	/// Epoch milliseconds. Default: now.
+	val end: Long? = null
+)
+
+@Serializable
+data class ListSourcesResponse (
+	val sources: List<HealthSource>
+)
+
+/// One value to save.
+@Serializable
+data class NewSample (
+	val metric: Metric,
+	/// In the unit that `queryAggregated` reports for the metric. Leave it
+	/// out for `mindfulness`, which is a session from `start` to `end`.
+	val value: Double? = null,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms. Needed for everything that adds up over time (steps,
+	/// distance, calories, flights, mindfulness), otherwise it is `start`.
+	val end: Long? = null,
+	/// Required for `heartRateVariability`: what `value` is. HealthKit only
+	/// stores SDNN and Health Connect only RMSSD, the other one is rejected.
+	val measure: HrvMeasure? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// Everything `request_permissions` understands. A plain
+/// [`RequestPermissionsOptions`] converts into it.
+@Serializable
+data class PermissionsRequest (
+	val read: List<Metric>,
+	/// Metrics to write. Each one needs its `write-*` Cargo feature.
+	val write: List<Metric>? = null,
+	/// Read further back than 30 days before the first permission on
+	/// Android. Needs the `history` Cargo feature.
+	val history: Boolean? = null,
+	/// Read while your app is in the background on Android. Needs the
+	/// `background` Cargo feature.
+	val background: Boolean? = null
+)
+
+/// Whether `granted` reflects real per-metric grants.
+@Serializable
+enum class PermissionAccuracy(val string: String) {
+	/// Android: the actual granted set from Health Connect.
+	@SerialName("exact")
+	Exact("exact"),
+	/// iOS: HealthKit hides read grants by design; `granted` echoes the
+	/// requested metrics and denied ones silently return empty data. Treat
+	/// "no data" as possibly-denied and surface `openSettings`.
+	@SerialName("unknown")
+	Unknown("unknown"),
+}
+
+@Serializable
+data class PermissionsResponse (
+	/// Metrics your app may read, see `state`.
+	val granted: List<Metric>,
+	val state: PermissionAccuracy,
+	/// Metrics your app may write. Both platforms report this exactly,
+	/// `state` is only about reading.
+	val write: List<Metric>? = null,
+	/// Whether your app may read data from before the 30 days that Android
+	/// allows by default. Always true on iOS, which has no such limit.
+	val history: Boolean? = null,
+	/// Whether your app may read while it is in the background. Always true
+	/// on iOS, where it works as long as the device is unlocked.
+	val background: Boolean? = null
+)
+
+@Serializable
+data class QueryActivitySummaryResponse (
+	val summaries: List<ActivitySummary>
+)
+
+@Serializable
+data class QueryAggregatedOptions (
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
+	val metric: Metric,
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	val bucket: Bucket
+)
+
+@Serializable
+data class QueryAggregatedResponse (
+	val buckets: List<AggregatedBucket>
+)
+
+@Serializable
+data class QueryHeartRateSamplesOptions (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Max samples returned (most recent kept). Default 1000.
+	val limit: Long? = null
+)
+
+@Serializable
+data class QueryHeartRateSamplesResponse (
+	val samples: List<HeartRateSample>
+)
+
+@Serializable
+data class QueryRangeOptions (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long
+)
+
+@Serializable
+data class QuerySamplesResponse (
+	/// Oldest first.
+	val samples: List<HealthSample>
+)
+
+@Serializable
+data class SleepSession (
+	val start: Long,
+	val end: Long,
+	/// Recording app/device name (iOS) or package (Android).
+	val source: String? = null,
+	/// Record id. Health Connect's session id on Android. HealthKit has no
+	/// session record, so on iOS this is the id of the first stage sample,
+	/// and each stage carries its own id.
+	val id: String? = null,
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	val sourceId: String? = null,
+	/// The recording device, when the platform knows it.
+	val device: HealthDevice? = null,
+	val recordingMethod: RecordingMethod? = null,
+	val stages: List<SleepStageSample>
+)
+
+@Serializable
+data class QuerySleepResponse (
+	val sessions: List<SleepSession>
+)
+
+@Serializable
+data class QueryWorkoutDetailOptions (
+	/// `Workout::id` from `queryWorkouts`.
+	val id: String,
+	/// Android only: when your app may not read the route yet, open Health
+	/// Connect's screen that asks for it. Without this, `routeStatus` is
+	/// `consentRequired`.
+	val requestRouteConsent: Boolean? = null
 )
 
 @Serializable
@@ -289,8 +719,179 @@ data class QueryWorkoutsResponse (
 	val workouts: List<Workout>
 )
 
+/// Everything `query_sleep` and `query_workouts` understand. A plain
+/// [`QueryRangeOptions`] converts into it.
+@Serializable
+data class RecordsQuery (
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Only return records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
+)
+
 @Serializable
 data class RequestPermissionsOptions (
 	val read: List<Metric>
+)
+
+@Serializable
+data class RoutePoint (
+	val lat: Double,
+	val lng: Double,
+	/// Epoch ms.
+	val t: Long,
+	/// Meters.
+	val altitude: Double? = null,
+	/// Meters.
+	val horizontalAccuracy: Double? = null,
+	/// Meters.
+	val verticalAccuracy: Double? = null
+)
+
+/// Options of `query_samples`.
+@Serializable
+data class SamplesQuery (
+	/// Any metric that `query_aggregated` takes.
+	val metric: Metric,
+	/// Epoch milliseconds, inclusive start.
+	val start: Long,
+	/// Epoch milliseconds, exclusive end.
+	val end: Long,
+	/// Max samples returned (most recent kept). Default 1000.
+	val limit: Long? = null,
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	val sources: List<String>? = null
+)
+
+@Serializable
+data class WatchOptions (
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	val metrics: List<Metric>
+)
+
+@Serializable
+data class WatchRef (
+	val id: Long
+)
+
+/// Why `route` is there or not.
+@Serializable
+enum class RouteStatus(val string: String) {
+	@SerialName("available")
+	Available("available"),
+	/// The workout has no route. On iOS this can also mean that the user
+	/// said no, HealthKit does not tell the two apart.
+	@SerialName("none")
+	None("none"),
+	/// There may be a route, but the user has not allowed your app to read
+	/// it. On iOS request the `workoutRoutes` metric, on Android pass
+	/// `requestRouteConsent`.
+	@SerialName("consentRequired")
+	ConsentRequired("consentRequired"),
+}
+
+@Serializable
+data class WorkoutLap (
+	val start: Long,
+	val end: Long,
+	/// On iOS this is the pool length of a swim.
+	val lengthMeters: Double? = null
+)
+
+@Serializable
+data class WorkoutSegment (
+	val start: Long,
+	val end: Long,
+	/// Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*.
+	val rawSegmentType: Long? = null,
+	/// Android only, for strength exercises.
+	val repetitions: Long? = null
+)
+
+@Serializable
+data class WorkoutPause (
+	val start: Long,
+	val end: Long
+)
+
+/// Totals and averages over the workout. A value is absent when there is no
+/// data for it, or when the app may not read that metric.
+@Serializable
+data class WorkoutStats (
+	/// kcal
+	val activeCalories: Double? = null,
+	/// kcal
+	val totalCalories: Double? = null,
+	val distanceMeters: Double? = null,
+	val steps: Double? = null,
+	val flightsClimbed: Double? = null,
+	/// bpm
+	val avgHeartRate: Double? = null,
+	val minHeartRate: Double? = null,
+	val maxHeartRate: Double? = null
+)
+
+@Serializable
+data class WorkoutDetail (
+	val id: String,
+	/// Present when `routeStatus` is `available`, in recorded order.
+	val route: List<RoutePoint>? = null,
+	val routeStatus: RouteStatus,
+	val laps: List<WorkoutLap>,
+	/// Without the pauses, which have their own list.
+	val segments: List<WorkoutSegment>,
+	val pauses: List<WorkoutPause>,
+	val stats: WorkoutStats
+)
+
+@Serializable
+data class WriteResponse (
+	/// Every record that was saved, in the order you gave them. A workout
+	/// comes first, followed by its calories and distance. Keep them if you
+	/// may want to undo this with `deleteRecords`.
+	val records: List<RecordRef>
+)
+
+@Serializable
+data class WriteSamplesOptions (
+	/// Up to 1000. Either all of them are saved or none.
+	val samples: List<NewSample>
+)
+
+/// A night, or a nap, to save.
+@Serializable
+data class WriteSleepSessionOptions (
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms.
+	val end: Long,
+	/// In order, inside the session and without overlaps. `unknown` is not
+	/// accepted, and an `id` is ignored. Leave the stages out when you only
+	/// know the start and the end.
+	val stages: List<SleepStageSample>? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
+)
+
+/// A workout to save.
+@Serializable
+data class WriteWorkoutOptions (
+	val activityType: ActivityType,
+	/// Epoch ms.
+	val start: Long,
+	/// Epoch ms.
+	val end: Long,
+	/// Active kcal. Saved as a record of its own, so your app must be
+	/// allowed to write `activeCalories` too.
+	val calories: Double? = null,
+	/// Saved as a record of its own, so your app must be allowed to write
+	/// `distance` too.
+	val distanceMeters: Double? = null,
+	/// Default `unknown`.
+	val recordingMethod: RecordingMethod? = null
 )
 

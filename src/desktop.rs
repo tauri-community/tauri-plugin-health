@@ -30,44 +30,128 @@ impl<R: Runtime> Health<R> {
 
     pub fn request_permissions(
         &self,
-        _options: RequestPermissionsOptions,
+        options: impl Into<PermissionsRequest>,
     ) -> crate::Result<PermissionsResponse> {
+        options.into().validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
 
     pub fn check_permissions(&self) -> crate::Result<PermissionsResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
-    #[cfg(any(
-        feature = "steps",
-        feature = "distance",
-        feature = "active-calories",
-        feature = "total-calories",
-        feature = "resting-heart-rate",
-        feature = "hrv"
-    ))]
+    #[cfg(feature = "aggregated")]
     pub fn query_aggregated(
         &self,
-        _options: QueryAggregatedOptions,
+        options: impl Into<AggregatedQuery>,
     ) -> crate::Result<QueryAggregatedResponse> {
+        options.into().validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+    #[cfg(feature = "aggregated")]
+    pub fn query_samples(&self, options: SamplesQuery) -> crate::Result<QuerySamplesResponse> {
+        options.validate()?;
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "sleep")]
-    pub fn query_sleep(&self, _options: QueryRangeOptions) -> crate::Result<QuerySleepResponse> {
+    pub fn query_sleep(
+        &self,
+        _options: impl Into<RecordsQuery>,
+    ) -> crate::Result<QuerySleepResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "workouts")]
     pub fn query_workouts(
         &self,
-        _options: QueryRangeOptions,
+        _options: impl Into<RecordsQuery>,
     ) -> crate::Result<QueryWorkoutsResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+    #[cfg(feature = "workouts")]
+    pub fn query_workout_detail(
+        &self,
+        _options: QueryWorkoutDetailOptions,
+    ) -> crate::Result<WorkoutDetail> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
     #[cfg(feature = "heart-rate")]
     pub fn query_heart_rate_samples(
         &self,
-        _options: QueryHeartRateSamplesOptions,
+        _options: impl Into<HeartRateSamplesQuery>,
     ) -> crate::Result<QueryHeartRateSamplesResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+    #[cfg(feature = "activity-summary")]
+    pub fn query_activity_summary(
+        &self,
+        _options: QueryRangeOptions,
+    ) -> crate::Result<QueryActivitySummaryResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write-workouts")]
+    pub fn write_workout(&self, options: WriteWorkoutOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write-sleep")]
+    pub fn write_sleep_session(&self, options: WriteSleepSessionOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn write_samples(&self, options: WriteSamplesOptions) -> crate::Result<WriteResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn delete_records(&self, options: DeleteRecordsOptions) -> crate::Result<()> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn get_sync_token(
+        &self,
+        options: GetSyncTokenOptions,
+    ) -> crate::Result<GetSyncTokenResponse> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn get_changes(&self, _options: GetChangesOptions) -> crate::Result<GetChangesResponse> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn start_watching(
+        &self,
+        options: WatchOptions,
+        _on_change: impl Fn(HealthDataChanged) + Send + Sync + 'static,
+    ) -> crate::Result<WatchRef> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn stop_watching(&self, _watch: WatchRef) -> crate::Result<()> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "background")]
+    pub fn enable_background_delivery(
+        &self,
+        options: BackgroundDeliveryOptions,
+    ) -> crate::Result<()> {
+        options.validate()?;
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    #[cfg(feature = "background")]
+    pub fn disable_background_delivery(&self) -> crate::Result<()> {
+        Err(Error::Unsupported(UNSUPPORTED))
+    }
+
+    pub fn list_sources(&self, _options: ListSourcesOptions) -> crate::Result<ListSourcesResponse> {
         Err(Error::Unsupported(UNSUPPORTED))
     }
 

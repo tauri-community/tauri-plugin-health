@@ -13,6 +13,7 @@ keywords = ["tauri", "tauri-plugin", "healthkit", "health-connect", "fitness"]
 categories = ["api-bindings"]
 exclude = [
   "/examples",
+  "/media",
   "/dist-js",
   "/guest-js",
   "/node_modules",
@@ -46,13 +47,64 @@ default = [
     "heart-rate", "resting-heart-rate", "hrv",
     "sleep", "workouts"
 ]
-steps = []
-distance = []
-active-calories = []
-total-calories = []
-heart-rate = []
-resting-heart-rate = []
-hrv = []
+steps = ["aggregated"]
+distance = ["aggregated"]
+active-calories = ["aggregated"]
+total-calories = ["aggregated"]
+heart-rate = ["aggregated"]
+resting-heart-rate = ["aggregated"]
+hrv = ["aggregated"]
 sleep = []
 workouts = []
+
+# Not in `default`: each one adds an Android permission, and an app that
+# updates the plugin should not start asking for more health data by itself.
+flights-climbed = ["aggregated"]
+exercise-time = ["aggregated"]
+mindfulness = ["aggregated"]
+oxygen-saturation = ["aggregated"]
+respiratory-rate = ["aggregated"]
+activity-summary = []
+workout-routes = ["workouts"]
+
+# Everything there is to read.
+all = [
+    "default", "flights-climbed", "exercise-time", "mindfulness",
+    "oxygen-saturation", "respiratory-rate", "activity-summary",
+    "workout-routes"
+]
+
+# Writing is opt-in, metric by metric. None of these is in `default` or `all`:
+# each one adds an Android write permission, and an app that only reads should
+# not carry any.
+write-steps = ["write"]
+write-distance = ["write"]
+write-active-calories = ["write"]
+write-total-calories = ["write"]
+write-heart-rate = ["write"]
+write-resting-heart-rate = ["write"]
+write-hrv = ["write"]
+write-sleep = ["write"]
+write-workouts = ["write"]
+write-flights-climbed = ["write"]
+write-mindfulness = ["write"]
+write-oxygen-saturation = ["write"]
+write-respiratory-rate = ["write"]
+write-all = [
+    "write-steps", "write-distance", "write-active-calories",
+    "write-total-calories", "write-heart-rate", "write-resting-heart-rate",
+    "write-hrv", "write-sleep", "write-workouts", "write-flights-climbed",
+    "write-mindfulness", "write-oxygen-saturation", "write-respiratory-rate"
+]
+
+# More than reading the last weeks while the app is open. Each adds an Android
+# permission, `background` also has the commands for iOS background delivery.
+history = []
+background = []
+
+# Turned on by the features above, not meant to be enabled by hand:
+# `aggregated` by the metrics that `query_aggregated` can read, `write` by the
+# `write-*` ones.
+aggregated = []
+write = []
 

@@ -4,6 +4,41 @@
 
 import Foundation
 
+/// One day of activity rings (iOS only).
+public struct ActivitySummary: Codable {
+	/// Epoch ms, device-local day bounds.
+	public let start: Int64
+	public let end: Int64
+	/// Move ring, in kcal.
+	public let activeCalories: Double
+	public let activeCaloriesGoal: Double
+	/// Move ring in minutes, set instead of the calories when the user's
+	/// move goal is a time (the default for children).
+	public let moveMinutes: Double?
+	public let moveMinutesGoal: Double?
+	/// Exercise ring.
+	public let exerciseMinutes: Double
+	/// Absent when the user has no exercise goal.
+	public let exerciseMinutesGoal: Double?
+	/// Stand ring.
+	public let standHours: Double
+	/// Absent when the user has no stand goal.
+	public let standHoursGoal: Double?
+
+	public init(start: Int64, end: Int64, activeCalories: Double, activeCaloriesGoal: Double, moveMinutes: Double?, moveMinutesGoal: Double?, exerciseMinutes: Double, exerciseMinutesGoal: Double?, standHours: Double, standHoursGoal: Double?) {
+		self.start = start
+		self.end = end
+		self.activeCalories = activeCalories
+		self.activeCaloriesGoal = activeCaloriesGoal
+		self.moveMinutes = moveMinutes
+		self.moveMinutesGoal = moveMinutesGoal
+		self.exerciseMinutes = exerciseMinutes
+		self.exerciseMinutesGoal = exerciseMinutesGoal
+		self.standHours = standHours
+		self.standHoursGoal = standHoursGoal
+	}
+}
+
 /// Unit of an aggregated value.
 public enum HealthUnit: String, Codable {
 	case count
@@ -13,6 +48,19 @@ public enum HealthUnit: String, Codable {
 	case bpm
 	/// Milliseconds (HRV).
 	case ms
+	/// Minutes.
+	case min
+	/// 0 to 100.
+	case percent
+	case breathsPerMinute
+}
+
+/// How a heart-rate-variability value was computed.
+public enum HrvMeasure: String, Codable {
+	/// Standard deviation of NN intervals (iOS / HealthKit).
+	case sdnn
+	/// Root mean square of successive differences (Android / Health Connect).
+	case rmssd
 }
 
 public struct AggregatedBucket: Codable {
@@ -21,21 +69,113 @@ public struct AggregatedBucket: Codable {
 	public let end: Int64
 	/// steps: count; distance: meters; calories: kcal; heartRate /
 	/// restingHeartRate: avg bpm; heartRateVariability: avg ms (SDNN on
-	/// iOS, RMSSD on Android — baseline-relative comparisons only).
+	/// iOS, RMSSD on Android — baseline-relative comparisons only);
+	/// flightsClimbed: count; exerciseTime / mindfulness: minutes;
+	/// oxygenSaturation: avg percent; respiratoryRate: avg breaths per
+	/// minute.
 	public let value: Double
 	public let unit: HealthUnit
-	/// Heart metrics only (heartRate / restingHeartRate /
-	/// heartRateVariability).
+	/// Averaged metrics only (heartRate / restingHeartRate /
+	/// heartRateVariability / oxygenSaturation / respiratoryRate).
 	public let min: Double?
 	public let max: Double?
+	/// `heartRateVariability` only: which HRV measure `value` is.
+	public let measure: HrvMeasure?
+	/// `separateBySource` only: app or device name (iOS) or package
+	/// (Android).
+	public let source: String?
+	/// `separateBySource` only: see `HealthSource::id`.
+	public let sourceId: String?
 
-	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?) {
+	public init(start: Int64, end: Int64, value: Double, unit: HealthUnit, min: Double?, max: Double?, measure: HrvMeasure?, source: String?, sourceId: String?) {
 		self.start = start
 		self.end = end
 		self.value = value
 		self.unit = unit
 		self.min = min
 		self.max = max
+		self.measure = measure
+		self.source = source
+		self.sourceId = sourceId
+	}
+}
+
+/// A readable health metric.
+/// 
+/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
+/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
+/// HRV against the same user's own baseline on the same device.
+public enum Metric: String, Codable, CaseIterable {
+	case steps
+	case distance
+	case activeCalories
+	case totalCalories
+	case heartRate
+	case restingHeartRate
+	case heartRateVariability
+	case workouts
+	case sleep
+	/// Floors climbed.
+	case flightsClimbed
+	/// Minutes of exercise. iOS reads Apple exercise minutes, Android sums
+	/// the length of the exercise sessions without their pauses, so expect
+	/// different numbers.
+	case exerciseTime
+	/// Minutes of mindfulness sessions. On Android this needs a Health
+	/// Connect version that knows mindfulness sessions.
+	case mindfulness
+	/// Blood oxygen, in percent (0 to 100).
+	case oxygenSaturation
+	case respiratoryRate
+	/// iOS only: the activity rings, read with `queryActivitySummary`.
+	case activitySummary
+	/// GPS routes of workouts, read with `queryWorkoutDetail`. Health
+	/// Connect has no switch for this in its permission screen: there it is
+	/// granted once the user picks "Allow all routes" on the screen that
+	/// `requestRouteConsent` opens.
+	case workoutRoutes
+}
+
+/// Bucket size for aggregated queries (device-local calendar alignment).
+public enum Bucket: String, Codable {
+	case day
+	case hour
+	/// Calendar weeks, starting on the first weekday of the device's region.
+	case week
+	/// Calendar months.
+	case month
+}
+
+/// Everything `query_aggregated` understands. A plain
+/// [`QueryAggregatedOptions`] converts into it.
+public struct AggregatedQuery: Codable {
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
+	public let metric: Metric
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	public let bucket: Bucket
+	/// Fixed buckets of this many minutes, counted from `start`. Replaces
+	/// `bucket` when set.
+	public let bucketMinutes: Int64?
+	/// Only count records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+	/// One bucket per source instead of one merged bucket. Buckets then
+	/// carry `source` and `sourceId`, and a source without data in a bucket
+	/// is left out.
+	public let separateBySource: Bool?
+
+	public init(metric: Metric, start: Int64, end: Int64, bucket: Bucket, bucketMinutes: Int64?, sources: [String]?, separateBySource: Bool?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+		self.bucket = bucket
+		self.bucketMinutes = bucketMinutes
+		self.sources = sources
+		self.separateBySource = separateBySource
 	}
 }
 
@@ -70,34 +210,469 @@ public struct Availability: Codable {
 	}
 }
 
+public struct BackgroundDeliveryOptions: Codable {
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
+/// Points at one record in the health store.
+public struct RecordRef: Codable {
+	public let metric: Metric
+	public let id: String
+
+	public init(metric: Metric, id: String) {
+		self.metric = metric
+		self.id = id
+	}
+}
+
+public struct DeleteRecordsOptions: Codable {
+	public let records: [RecordRef]
+
+	public init(records: [RecordRef]) {
+		self.records = records
+	}
+}
+
+public struct GetChangesOptions: Codable {
+	/// From `getSyncToken`, or the `nextToken` of the last call.
+	public let token: String
+
+	public init(token: String) {
+		self.token = token
+	}
+}
+
+/// One reading inside a record.
+public struct SeriesReading: Codable {
+	/// Epoch ms.
+	public let timestamp: Int64
+	public let value: Double
+
+	public init(timestamp: Int64, value: Double) {
+		self.timestamp = timestamp
+		self.value = value
+	}
+}
+
+/// Cross-platform workout activity name. Platform exercise types without a
+/// common mapping report `other`; the platform-native value is always
+/// available in `Workout::raw_activity_type`.
+public enum ActivityType: String, Codable {
+	case running
+	case walking
+	case cycling
+	case swimming
+	case strength
+	case hiit
+	case yoga
+	case hiking
+	case elliptical
+	case rowing
+	case tennis
+	case basketball
+	case soccer
+	case dance
+	case pilates
+	case stairs
+	case golf
+	case core
+	/// iOS only — HealthKit `.crossTraining` has no Health Connect analog.
+	case crossTraining
+	case other
+}
+
+/// Android only: what sort of device made a record.
+public enum DeviceKind: String, Codable {
+	case watch
+	case phone
+	case scale
+	case ring
+	case headMounted
+	case fitnessBand
+	case chestStrap
+	case smartDisplay
+	case unknown
+}
+
+/// The device that made a record, as far as the platform knows it.
+public struct HealthDevice: Codable {
+	/// iOS only, e.g. "Apple Watch".
+	public let name: String?
+	public let manufacturer: String?
+	public let model: String?
+	/// Android only.
+	public let kind: DeviceKind?
+
+	public init(name: String?, manufacturer: String?, model: String?, kind: DeviceKind?) {
+		self.name = name
+		self.manufacturer = manufacturer
+		self.model = model
+		self.kind = kind
+	}
+}
+
+/// How a record came to be.
+public enum RecordingMethod: String, Codable {
+	/// Typed in by the user.
+	case manual
+	/// Android only: recorded passively by a device or app.
+	case automatic
+	/// Android only: recorded while the user had a session running.
+	case activelyRecorded
+	/// Not stated. On iOS this is every record the user did not type in,
+	/// because HealthKit only marks manual entries.
+	case unknown
+}
+
+public struct Workout: Codable {
+	public let start: Int64
+	public let end: Int64
+	public let activityType: ActivityType
+	/// Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
+	/// ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
+	/// needs.
+	public let rawActivityType: Int64
+	public let durationSec: Double
+	/// Active kcal. On Android `queryWorkouts` only looks this and the
+	/// distance up for the last 100 workouts of the range.
+	public let calories: Double?
+	public let distanceMeters: Double?
+	/// Recording app/device name (iOS) or package (Android).
+	public let source: String?
+	/// Record id: `HKWorkout.uuid` (iOS) or `metadata.id` (Android).
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
+
+	public init(start: Int64, end: Int64, activityType: ActivityType, rawActivityType: Int64, durationSec: Double, calories: Double?, distanceMeters: Double?, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
+		self.start = start
+		self.end = end
+		self.activityType = activityType
+		self.rawActivityType = rawActivityType
+		self.durationSec = durationSec
+		self.calories = calories
+		self.distanceMeters = distanceMeters
+		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
+	}
+}
+
+public enum SleepStage: String, Codable {
+	case awake
+	case light
+	case deep
+	case rem
+	case inBed
+	/// Platform reported sleep without a stage.
+	case asleep
+	case outOfBed
+	case unknown
+}
+
+public struct SleepStageSample: Codable {
+	public let stage: SleepStage
+	public let start: Int64
+	public let end: Int64
+	/// iOS only: HealthKit stores every stage as its own record. On Android
+	/// stages belong to the session record.
+	public let id: String?
+
+	public init(stage: SleepStage, start: Int64, end: Int64, id: String?) {
+		self.stage = stage
+		self.start = start
+		self.end = end
+		self.id = id
+	}
+}
+
+/// A record as it is stored, of any metric.
+public struct HealthRecord: Codable {
+	public let metric: Metric
+	/// The same id that the query functions report.
+	public let id: String
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms. The same as `start` for a single reading.
+	public let end: Int64
+	/// Everything but workouts and sleep. The average of `readings` when
+	/// there are several.
+	public let value: Double?
+	public let unit: HealthUnit?
+	/// `heartRateVariability` only.
+	public let measure: HrvMeasure?
+	/// `heartRate` only. A Health Connect record holds a series of them, a
+	/// HealthKit sample a single one.
+	public let readings: [SeriesReading]?
+	/// `workouts` only. On Android without `calories` and `distanceMeters`,
+	/// `queryWorkoutDetail` has those.
+	public let workout: Workout?
+	/// `sleep` only. A Health Connect record is a whole session, a HealthKit
+	/// sample is a single stage of one. `querySleep` puts those together.
+	public let stages: [SleepStageSample]?
+	/// Recording app/device name (iOS) or package (Android).
+	public let source: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
+
+	public init(metric: Metric, id: String, start: Int64, end: Int64, value: Double?, unit: HealthUnit?, measure: HrvMeasure?, readings: [SeriesReading]?, workout: Workout?, stages: [SleepStageSample]?, source: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
+		self.metric = metric
+		self.id = id
+		self.start = start
+		self.end = end
+		self.value = value
+		self.unit = unit
+		self.measure = measure
+		self.readings = readings
+		self.workout = workout
+		self.stages = stages
+		self.source = source
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
+	}
+}
+
+public struct GetChangesResponse: Codable {
+	/// New and edited records. On Android an edited record comes with the id
+	/// it already had. HealthKit never edits, it deletes a record and adds a
+	/// new one. A record that belongs to two of the metrics you follow, like
+	/// `workouts` and `exerciseTime` on Android, is listed for each of them:
+	/// store them by `metric` and `id` together.
+	public let changes: [HealthRecord]
+	/// Ids of records that are gone. Handle these after `changes`. They can
+	/// contain ids that you never saw.
+	public let deletedIds: [String]
+	/// Pass this to the next call, and store it once you have handled this
+	/// response.
+	public let nextToken: String
+	/// There is more to fetch right now, with `nextToken`.
+	public let hasMore: Bool
+	/// Android only: the token was not used for 30 days, and Health Connect
+	/// no longer knows what changed since. `changes` is empty and
+	/// `nextToken` is a new token that starts now. Replace what you have
+	/// with a fresh read, because deletions from that time are not listed
+	/// any more, then go on with `nextToken`.
+	public let tokenExpired: Bool
+
+	public init(changes: [HealthRecord], deletedIds: [String], nextToken: String, hasMore: Bool, tokenExpired: Bool) {
+		self.changes = changes
+		self.deletedIds = deletedIds
+		self.nextToken = nextToken
+		self.hasMore = hasMore
+		self.tokenExpired = tokenExpired
+	}
+}
+
+public struct GetSyncTokenOptions: Codable {
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
+public struct GetSyncTokenResponse: Codable {
+	/// Marks this moment. Store it as it is, it stays valid when the app
+	/// restarts, but only on this device.
+	public let token: String
+
+	public init(token: String) {
+		self.token = token
+	}
+}
+
+/// Says that there may be something new, not what. `getChanges` has that.
+public struct HealthDataChanged: Codable {
+	/// The metrics that changed. Health Connect does not say what a deleted
+	/// record was, so after a deletion on Android these are all the metrics
+	/// you follow.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
+/// One stored value, as an app or a device recorded it.
+public struct HealthSample: Codable {
+	/// Record id. On Android the heart rate samples of one record share it:
+	/// use `id` together with `start` to identify one sample.
+	public let id: String
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms. The same as `start` for a single reading.
+	public let end: Int64
+	public let value: Double
+	public let unit: HealthUnit
+	/// `heartRateVariability` only.
+	public let measure: HrvMeasure?
+	/// Recording app/device name (iOS) or package (Android).
+	public let source: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
+
+	public init(id: String, start: Int64, end: Int64, value: Double, unit: HealthUnit, measure: HrvMeasure?, source: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
+		self.id = id
+		self.start = start
+		self.end = end
+		self.value = value
+		self.unit = unit
+		self.measure = measure
+		self.source = source
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
+	}
+}
+
+/// An app or device that wrote health records.
+public struct HealthSource: Codable {
+	/// Bundle id (iOS) or package (Android). This is what `sources` takes.
+	public let id: String
+	/// Display name. On Android only when your app is allowed to see the
+	/// other app (package visibility).
+	public let name: String?
+
+	public init(id: String, name: String?) {
+		self.id = id
+		self.name = name
+	}
+}
+
 public struct HeartRateSample: Codable {
 	public let timestamp: Int64
 	public let bpm: Double
 	/// Recording app/device name (iOS) or package (Android).
 	public let source: String?
+	/// Record id. On Android one Health Connect record holds a series of
+	/// samples, so neighbouring samples can share an id: use `id` together
+	/// with `timestamp` to identify one sample.
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
 
-	public init(timestamp: Int64, bpm: Double, source: String?) {
+	public init(timestamp: Int64, bpm: Double, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?) {
 		self.timestamp = timestamp
 		self.bpm = bpm
 		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
 	}
 }
 
-/// A readable health metric.
-/// 
-/// `heartRateVariability` is method-specific per platform — SDNN on iOS,
-/// RMSSD on Android (both in ms). The two are NOT comparable; only compare
-/// HRV against the same user's own baseline on the same device.
-public enum Metric: String, Codable, CaseIterable {
-	case steps
-	case distance
-	case activeCalories
-	case totalCalories
-	case heartRate
-	case restingHeartRate
-	case heartRateVariability
-	case workouts
-	case sleep
+/// Everything `query_heart_rate_samples` understands. A plain
+/// [`QueryHeartRateSamplesOptions`] converts into it.
+public struct HeartRateSamplesQuery: Codable {
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Max samples returned (most recent kept). Default 1000.
+	public let limit: Int64?
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(start: Int64, end: Int64, limit: Int64?, sources: [String]?) {
+		self.start = start
+		self.end = end
+		self.limit = limit
+		self.sources = sources
+	}
+}
+
+public struct ListSourcesOptions: Codable {
+	public let metric: Metric
+	/// Epoch milliseconds. Default: no lower bound on iOS, 30 days before
+	/// `end` on Android.
+	public let start: Int64?
+	/// Epoch milliseconds. Default: now.
+	public let end: Int64?
+
+	public init(metric: Metric, start: Int64?, end: Int64?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+	}
+}
+
+public struct ListSourcesResponse: Codable {
+	public let sources: [HealthSource]
+
+	public init(sources: [HealthSource]) {
+		self.sources = sources
+	}
+}
+
+/// One value to save.
+public struct NewSample: Codable {
+	public let metric: Metric
+	/// In the unit that `queryAggregated` reports for the metric. Leave it
+	/// out for `mindfulness`, which is a session from `start` to `end`.
+	public let value: Double?
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms. Needed for everything that adds up over time (steps,
+	/// distance, calories, flights, mindfulness), otherwise it is `start`.
+	public let end: Int64?
+	/// Required for `heartRateVariability`: what `value` is. HealthKit only
+	/// stores SDNN and Health Connect only RMSSD, the other one is rejected.
+	public let measure: HrvMeasure?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(metric: Metric, value: Double?, start: Int64, end: Int64?, measure: HrvMeasure?, recordingMethod: RecordingMethod?) {
+		self.metric = metric
+		self.value = value
+		self.start = start
+		self.end = end
+		self.measure = measure
+		self.recordingMethod = recordingMethod
+	}
+}
+
+/// Everything `request_permissions` understands. A plain
+/// [`RequestPermissionsOptions`] converts into it.
+public struct PermissionsRequest: Codable {
+	public let read: [Metric]
+	/// Metrics to write. Each one needs its `write-*` Cargo feature.
+	public let write: [Metric]?
+	/// Read further back than 30 days before the first permission on
+	/// Android. Needs the `history` Cargo feature.
+	public let history: Bool?
+	/// Read while your app is in the background on Android. Needs the
+	/// `background` Cargo feature.
+	public let background: Bool?
+
+	public init(read: [Metric], write: [Metric]?, history: Bool?, background: Bool?) {
+		self.read = read
+		self.write = write
+		self.history = history
+		self.background = background
+	}
 }
 
 /// Whether `granted` reflects real per-metric grants.
@@ -111,23 +686,39 @@ public enum PermissionAccuracy: String, Codable {
 }
 
 public struct PermissionsResponse: Codable {
+	/// Metrics your app may read, see `state`.
 	public let granted: [Metric]
 	public let state: PermissionAccuracy
+	/// Metrics your app may write. Both platforms report this exactly,
+	/// `state` is only about reading.
+	public let write: [Metric]?
+	/// Whether your app may read data from before the 30 days that Android
+	/// allows by default. Always true on iOS, which has no such limit.
+	public let history: Bool?
+	/// Whether your app may read while it is in the background. Always true
+	/// on iOS, where it works as long as the device is unlocked.
+	public let background: Bool?
 
-	public init(granted: [Metric], state: PermissionAccuracy) {
+	public init(granted: [Metric], state: PermissionAccuracy, write: [Metric]?, history: Bool?, background: Bool?) {
 		self.granted = granted
 		self.state = state
+		self.write = write
+		self.history = history
+		self.background = background
 	}
 }
 
-/// Bucket size for aggregated queries (device-local calendar alignment).
-public enum Bucket: String, Codable {
-	case day
-	case hour
+public struct QueryActivitySummaryResponse: Codable {
+	public let summaries: [ActivitySummary]
+
+	public init(summaries: [ActivitySummary]) {
+		self.summaries = summaries
+	}
 }
 
 public struct QueryAggregatedOptions: Codable {
-	/// Must be an aggregatable metric (not `workouts` / `sleep`).
+	/// Must be an aggregatable metric (not `workouts` / `sleep` /
+	/// `activitySummary`).
 	public let metric: Metric
 	/// Epoch milliseconds, inclusive start.
 	public let start: Int64
@@ -186,27 +777,12 @@ public struct QueryRangeOptions: Codable {
 	}
 }
 
-public enum SleepStage: String, Codable {
-	case awake
-	case light
-	case deep
-	case rem
-	case inBed
-	/// Platform reported sleep without a stage.
-	case asleep
-	case outOfBed
-	case unknown
-}
+public struct QuerySamplesResponse: Codable {
+	/// Oldest first.
+	public let samples: [HealthSample]
 
-public struct SleepStageSample: Codable {
-	public let stage: SleepStage
-	public let start: Int64
-	public let end: Int64
-
-	public init(stage: SleepStage, start: Int64, end: Int64) {
-		self.stage = stage
-		self.start = start
-		self.end = end
+	public init(samples: [HealthSample]) {
+		self.samples = samples
 	}
 }
 
@@ -215,12 +791,25 @@ public struct SleepSession: Codable {
 	public let end: Int64
 	/// Recording app/device name (iOS) or package (Android).
 	public let source: String?
+	/// Record id. Health Connect's session id on Android. HealthKit has no
+	/// session record, so on iOS this is the id of the first stage sample,
+	/// and each stage carries its own id.
+	public let id: String?
+	/// Stable id of the source app: bundle id (iOS) or package (Android).
+	public let sourceId: String?
+	/// The recording device, when the platform knows it.
+	public let device: HealthDevice?
+	public let recordingMethod: RecordingMethod?
 	public let stages: [SleepStageSample]
 
-	public init(start: Int64, end: Int64, source: String?, stages: [SleepStageSample]) {
+	public init(start: Int64, end: Int64, source: String?, id: String?, sourceId: String?, device: HealthDevice?, recordingMethod: RecordingMethod?, stages: [SleepStageSample]) {
 		self.start = start
 		self.end = end
 		self.source = source
+		self.id = id
+		self.sourceId = sourceId
+		self.device = device
+		self.recordingMethod = recordingMethod
 		self.stages = stages
 	}
 }
@@ -233,57 +822,17 @@ public struct QuerySleepResponse: Codable {
 	}
 }
 
-/// Cross-platform workout activity name. Platform exercise types without a
-/// common mapping report `other`; the platform-native value is always
-/// available in `Workout::raw_activity_type`.
-public enum ActivityType: String, Codable {
-	case running
-	case walking
-	case cycling
-	case swimming
-	case strength
-	case hiit
-	case yoga
-	case hiking
-	case elliptical
-	case rowing
-	case tennis
-	case basketball
-	case soccer
-	case dance
-	case pilates
-	case stairs
-	case golf
-	case core
-	/// iOS only — HealthKit `.crossTraining` has no Health Connect analog.
-	case crossTraining
-	case other
-}
+public struct QueryWorkoutDetailOptions: Codable {
+	/// `Workout::id` from `queryWorkouts`.
+	public let id: String
+	/// Android only: when your app may not read the route yet, open Health
+	/// Connect's screen that asks for it. Without this, `routeStatus` is
+	/// `consentRequired`.
+	public let requestRouteConsent: Bool?
 
-public struct Workout: Codable {
-	public let start: Int64
-	public let end: Int64
-	public let activityType: ActivityType
-	/// Platform-native enum value (HKWorkoutActivityType rawValue on iOS,
-	/// ExerciseSessionRecord.EXERCISE_TYPE_* on Android), for exact-type
-	/// needs.
-	public let rawActivityType: Int64
-	public let durationSec: Double
-	/// kcal
-	public let calories: Double?
-	public let distanceMeters: Double?
-	/// Recording app/device name (iOS) or package (Android).
-	public let source: String?
-
-	public init(start: Int64, end: Int64, activityType: ActivityType, rawActivityType: Int64, durationSec: Double, calories: Double?, distanceMeters: Double?, source: String?) {
-		self.start = start
-		self.end = end
-		self.activityType = activityType
-		self.rawActivityType = rawActivityType
-		self.durationSec = durationSec
-		self.calories = calories
-		self.distanceMeters = distanceMeters
-		self.source = source
+	public init(id: String, requestRouteConsent: Bool?) {
+		self.id = id
+		self.requestRouteConsent = requestRouteConsent
 	}
 }
 
@@ -295,10 +844,257 @@ public struct QueryWorkoutsResponse: Codable {
 	}
 }
 
+/// Everything `query_sleep` and `query_workouts` understand. A plain
+/// [`QueryRangeOptions`] converts into it.
+public struct RecordsQuery: Codable {
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Only return records from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(start: Int64, end: Int64, sources: [String]?) {
+		self.start = start
+		self.end = end
+		self.sources = sources
+	}
+}
+
 public struct RequestPermissionsOptions: Codable {
 	public let read: [Metric]
 
 	public init(read: [Metric]) {
 		self.read = read
+	}
+}
+
+public struct RoutePoint: Codable {
+	public let lat: Double
+	public let lng: Double
+	/// Epoch ms.
+	public let t: Int64
+	/// Meters.
+	public let altitude: Double?
+	/// Meters.
+	public let horizontalAccuracy: Double?
+	/// Meters.
+	public let verticalAccuracy: Double?
+
+	public init(lat: Double, lng: Double, t: Int64, altitude: Double?, horizontalAccuracy: Double?, verticalAccuracy: Double?) {
+		self.lat = lat
+		self.lng = lng
+		self.t = t
+		self.altitude = altitude
+		self.horizontalAccuracy = horizontalAccuracy
+		self.verticalAccuracy = verticalAccuracy
+	}
+}
+
+/// Options of `query_samples`.
+public struct SamplesQuery: Codable {
+	/// Any metric that `query_aggregated` takes.
+	public let metric: Metric
+	/// Epoch milliseconds, inclusive start.
+	public let start: Int64
+	/// Epoch milliseconds, exclusive end.
+	public let end: Int64
+	/// Max samples returned (most recent kept). Default 1000.
+	public let limit: Int64?
+	/// Only return samples from these sources (`HealthSource::id`). Leave
+	/// out, or empty, for all of them.
+	public let sources: [String]?
+
+	public init(metric: Metric, start: Int64, end: Int64, limit: Int64?, sources: [String]?) {
+		self.metric = metric
+		self.start = start
+		self.end = end
+		self.limit = limit
+		self.sources = sources
+	}
+}
+
+public struct WatchOptions: Codable {
+	/// Any metric but `activitySummary` and `workoutRoutes`.
+	public let metrics: [Metric]
+
+	public init(metrics: [Metric]) {
+		self.metrics = metrics
+	}
+}
+
+public struct WatchRef: Codable {
+	public let id: Int64
+
+	public init(id: Int64) {
+		self.id = id
+	}
+}
+
+/// Why `route` is there or not.
+public enum RouteStatus: String, Codable {
+	case available
+	/// The workout has no route. On iOS this can also mean that the user
+	/// said no, HealthKit does not tell the two apart.
+	case none
+	/// There may be a route, but the user has not allowed your app to read
+	/// it. On iOS request the `workoutRoutes` metric, on Android pass
+	/// `requestRouteConsent`.
+	case consentRequired
+}
+
+public struct WorkoutLap: Codable {
+	public let start: Int64
+	public let end: Int64
+	/// On iOS this is the pool length of a swim.
+	public let lengthMeters: Double?
+
+	public init(start: Int64, end: Int64, lengthMeters: Double?) {
+		self.start = start
+		self.end = end
+		self.lengthMeters = lengthMeters
+	}
+}
+
+public struct WorkoutSegment: Codable {
+	public let start: Int64
+	public let end: Int64
+	/// Android only: ExerciseSegment.EXERCISE_SEGMENT_TYPE_*.
+	public let rawSegmentType: Int64?
+	/// Android only, for strength exercises.
+	public let repetitions: Int64?
+
+	public init(start: Int64, end: Int64, rawSegmentType: Int64?, repetitions: Int64?) {
+		self.start = start
+		self.end = end
+		self.rawSegmentType = rawSegmentType
+		self.repetitions = repetitions
+	}
+}
+
+public struct WorkoutPause: Codable {
+	public let start: Int64
+	public let end: Int64
+
+	public init(start: Int64, end: Int64) {
+		self.start = start
+		self.end = end
+	}
+}
+
+/// Totals and averages over the workout. A value is absent when there is no
+/// data for it, or when the app may not read that metric.
+public struct WorkoutStats: Codable {
+	/// kcal
+	public let activeCalories: Double?
+	/// kcal
+	public let totalCalories: Double?
+	public let distanceMeters: Double?
+	public let steps: Double?
+	public let flightsClimbed: Double?
+	/// bpm
+	public let avgHeartRate: Double?
+	public let minHeartRate: Double?
+	public let maxHeartRate: Double?
+
+	public init(activeCalories: Double?, totalCalories: Double?, distanceMeters: Double?, steps: Double?, flightsClimbed: Double?, avgHeartRate: Double?, minHeartRate: Double?, maxHeartRate: Double?) {
+		self.activeCalories = activeCalories
+		self.totalCalories = totalCalories
+		self.distanceMeters = distanceMeters
+		self.steps = steps
+		self.flightsClimbed = flightsClimbed
+		self.avgHeartRate = avgHeartRate
+		self.minHeartRate = minHeartRate
+		self.maxHeartRate = maxHeartRate
+	}
+}
+
+public struct WorkoutDetail: Codable {
+	public let id: String
+	/// Present when `routeStatus` is `available`, in recorded order.
+	public let route: [RoutePoint]?
+	public let routeStatus: RouteStatus
+	public let laps: [WorkoutLap]
+	/// Without the pauses, which have their own list.
+	public let segments: [WorkoutSegment]
+	public let pauses: [WorkoutPause]
+	public let stats: WorkoutStats
+
+	public init(id: String, route: [RoutePoint]?, routeStatus: RouteStatus, laps: [WorkoutLap], segments: [WorkoutSegment], pauses: [WorkoutPause], stats: WorkoutStats) {
+		self.id = id
+		self.route = route
+		self.routeStatus = routeStatus
+		self.laps = laps
+		self.segments = segments
+		self.pauses = pauses
+		self.stats = stats
+	}
+}
+
+public struct WriteResponse: Codable {
+	/// Every record that was saved, in the order you gave them. A workout
+	/// comes first, followed by its calories and distance. Keep them if you
+	/// may want to undo this with `deleteRecords`.
+	public let records: [RecordRef]
+
+	public init(records: [RecordRef]) {
+		self.records = records
+	}
+}
+
+public struct WriteSamplesOptions: Codable {
+	/// Up to 1000. Either all of them are saved or none.
+	public let samples: [NewSample]
+
+	public init(samples: [NewSample]) {
+		self.samples = samples
+	}
+}
+
+/// A night, or a nap, to save.
+public struct WriteSleepSessionOptions: Codable {
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms.
+	public let end: Int64
+	/// In order, inside the session and without overlaps. `unknown` is not
+	/// accepted, and an `id` is ignored. Leave the stages out when you only
+	/// know the start and the end.
+	public let stages: [SleepStageSample]?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(start: Int64, end: Int64, stages: [SleepStageSample]?, recordingMethod: RecordingMethod?) {
+		self.start = start
+		self.end = end
+		self.stages = stages
+		self.recordingMethod = recordingMethod
+	}
+}
+
+/// A workout to save.
+public struct WriteWorkoutOptions: Codable {
+	public let activityType: ActivityType
+	/// Epoch ms.
+	public let start: Int64
+	/// Epoch ms.
+	public let end: Int64
+	/// Active kcal. Saved as a record of its own, so your app must be
+	/// allowed to write `activeCalories` too.
+	public let calories: Double?
+	/// Saved as a record of its own, so your app must be allowed to write
+	/// `distance` too.
+	public let distanceMeters: Double?
+	/// Default `unknown`.
+	public let recordingMethod: RecordingMethod?
+
+	public init(activityType: ActivityType, start: Int64, end: Int64, calories: Double?, distanceMeters: Double?, recordingMethod: RecordingMethod?) {
+		self.activityType = activityType
+		self.start = start
+		self.end = end
+		self.calories = calories
+		self.distanceMeters = distanceMeters
+		self.recordingMethod = recordingMethod
 	}
 }

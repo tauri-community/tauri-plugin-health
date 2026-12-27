@@ -36,6 +36,20 @@ class WireJsonTest {
     }
 
     @Test
+    fun `hrv bucket carries its measure`() {
+        val json = WireJson.stringify(
+            AggregatedBucket(
+                start = 1L, end = 2L, value = 42.0, unit = HealthUnit.Ms,
+                measure = HrvMeasure.Rmssd,
+            ),
+        )
+        assertEquals(
+            tree("""{"start":1,"end":2,"value":42.0,"unit":"ms","measure":"rmssd"}"""),
+            tree(json),
+        )
+    }
+
+    @Test
     fun `workout payload matches serde shape`() {
         val json = WireJson.stringify(
             Workout(
@@ -52,6 +66,30 @@ class WireJsonTest {
             tree(
                 """{"start":10,"end":20,"activityType":"crossTraining","rawActivityType":37,
                    "durationSec":600.0,"calories":12.5,"source":"fit"}""",
+            ),
+            tree(json),
+        )
+    }
+
+    @Test
+    fun `record identity fields use wire names`() {
+        val json = WireJson.stringify(
+            HeartRateSample(
+                timestamp = 5L,
+                bpm = 61.0,
+                source = "com.example.band",
+                id = "a-1",
+                sourceId = "com.example.band",
+                device = HealthDevice(model = "Band 7", kind = DeviceKind.FitnessBand),
+                recordingMethod = RecordingMethod.ActivelyRecorded,
+            ),
+        )
+        assertEquals(
+            tree(
+                """{"timestamp":5,"bpm":61.0,"source":"com.example.band","id":"a-1",
+                   "sourceId":"com.example.band",
+                   "device":{"model":"Band 7","kind":"fitnessBand"},
+                   "recordingMethod":"activelyRecorded"}""",
             ),
             tree(json),
         )
@@ -79,6 +117,24 @@ class WireJsonTest {
     }
 
     @Test
+    fun `query options parse present and absent`() {
+        val query = WireJson.parse<AggregatedQuery>(
+            """{"metric":"steps","start":1,"end":2,"bucket":"hour","bucketMinutes":15,
+               "sources":["com.example.band"],"separateBySource":true}""",
+        )
+        assertEquals(15L, query.bucketMinutes)
+        assertEquals(listOf("com.example.band"), query.sources)
+        assertEquals(true, query.separateBySource)
+        val plain = WireJson.parse<AggregatedQuery>(
+            """{"metric":"steps","start":1,"end":2,"bucket":"week"}""",
+        )
+        assertEquals(Bucket.Week, plain.bucket)
+        assertNull(plain.bucketMinutes)
+        assertNull(plain.sources)
+        assertNull(plain.separateBySource)
+    }
+
+    @Test
     fun `limit parses present and absent`() {
         val with = WireJson.parse<QueryHeartRateSamplesOptions>(
             """{"start":1,"end":2,"limit":50}""",
@@ -86,6 +142,28 @@ class WireJsonTest {
         assertEquals(50L, with.limit)
         val without = WireJson.parse<QueryHeartRateSamplesOptions>("""{"start":1,"end":2}""")
         assertNull(without.limit)
+    }
+
+    @Test
+    fun `workout detail matches serde shape`() {
+        val json = WireJson.stringify(
+            WorkoutDetail(
+                id = "w-1",
+                routeStatus = RouteStatus.ConsentRequired,
+                laps = listOf(WorkoutLap(1L, 2L, lengthMeters = 400.0)),
+                segments = emptyList(),
+                pauses = emptyList(),
+                stats = WorkoutStats(avgHeartRate = 142.0),
+            ),
+        )
+        assertEquals(
+            tree(
+                """{"id":"w-1","routeStatus":"consentRequired",
+                   "laps":[{"start":1,"end":2,"lengthMeters":400.0}],
+                   "segments":[],"pauses":[],"stats":{"avgHeartRate":142.0}}""",
+            ),
+            tree(json),
+        )
     }
 
     @Test

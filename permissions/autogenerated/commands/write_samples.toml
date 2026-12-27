@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-write-samples"
+description = "Enables the write_samples command without any pre-configured scope."
+commands.allow = ["write_samples"]
+
+[[permission]]
+identifier = "deny-write-samples"
+description = "Denies the write_samples command without any pre-configured scope."
+commands.deny = ["write_samples"]
